@@ -138,7 +138,7 @@ class SessionPolicy:
         config = config or await self.store.get_config(persona_id)
         strategy = config[f"{kind}_pool"].get("strategy", "pure_random")
         state = await self.store.pool_state(persona_id, kind)
-        sids = [item["sid"] for item in options]
+        sids = [item["sid"] if isinstance(item, dict) else str(item) for item in options]
         selected = None
         if strategy == "pure_random":
             selected = self.rng.choice(sids)

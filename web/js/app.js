@@ -820,7 +820,12 @@ const app = Vue.createApp({
       if (wait > 0) { notify(`操作防抖中，${wait} 秒后可再次触发`, 'error'); return }
       this.runCooldownUntil = Date.now() + 5000
       try { await post(`/items/${item.id}/run?persona=${encodeURIComponent(state.selectedPersona)}`); notify('已交给框架触发') }
-      catch (error) { notify(error.message, 'error') }
+      catch (error) {
+        const message = error?.code === 'dispatch_failed'
+          ? '目标适配器当前不可用，请检查 KiraAI 适配器状态'
+          : error.message
+        notify(message, 'error')
+      }
     },
     async skipItem(item) {
       try {
