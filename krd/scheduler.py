@@ -284,7 +284,11 @@ class Scheduler:
             if session_id:
                 if not await self.policy.is_allowed(persona_id, session_id, "execution", config=config):
                     raise KRDError("session_denied", "Review target is not allowed by execution permissions")
-                target = session_id
+                if config.get("offline_session_fallback", True) and not self.policy.session_adapter_available(session_id):
+                    target = await self.policy.require_target(persona_id, "", "planning", config=config)
+                    self.runtime.log("info", "offline_session_fallback", requested=session_id, selected=target)
+                else:
+                    target = session_id
             else:
                 target = await self.policy.require_target(persona_id, "", "planning")
         except KRDError as exc:

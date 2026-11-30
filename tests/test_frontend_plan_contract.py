@@ -157,3 +157,19 @@ def test_plan_item_id_and_block_prompt_contract():
         assert "block 为分组名（同名归组）" in text
         assert "items[].id" in text
         assert "生活片段" not in text
+
+
+def test_offline_adapter_filter_and_fallback_contract():
+    app = (WEB / "app.js").read_text(encoding="utf-8")
+    views = (WEB / "views.js").read_text(encoding="utf-8")
+    policy = (ROOT / "krd" / "policy.py").read_text(encoding="utf-8")
+    css = (ROOT / "web" / "css" / "nte.css").read_text(encoding="utf-8")
+    fixture = (ROOT / "tests" / "web_fixture.js").read_text(encoding="utf-8")
+
+    assert "adapter_available" in policy and "session_adapter_available" in policy
+    assert "offline_session_fallback" in app and "offline_session_fallback" in views
+    assert "loadAllSessions" in app and "scope=all" in app
+    assert "session.online === false" in views
+    assert "session-offline" in views and ".session-offline" in css
+    assert "当前没有可用的在线会话" in app
+    assert "online: false" in fixture and "offline_session_fallback: true" in fixture
