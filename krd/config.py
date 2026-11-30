@@ -44,6 +44,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "plan_on_all_triggered": True,
     "all_terminal_include_failed": False,
     "all_triggered_target_mode": "planning_pool",
+    "offline_session_fallback": True,
     "planning_review": {
         "enabled": False,
         "interval_minutes": 360,
@@ -264,7 +265,8 @@ def validate_config(config: dict[str, Any]) -> None:
     if threads["planning_limit"] < threads["response_limit"]:
         raise KRDError("invalid_config", "threads.planning_limit must be >= threads.response_limit")
     for key in ("enabled", "auto_plan", "startup_plan", "plan_on_all_triggered", "all_terminal_include_failed",
-                "allow_exact", "allow_window", "allow_probability", "inject_day_state", "inject_agenda", "approval_required"):
+                "offline_session_fallback", "allow_exact", "allow_window", "allow_probability",
+                "inject_day_state", "inject_agenda", "approval_required"):
         _typed(config, key, bool)
     for key, minimum, maximum in (("modify_window_seconds", 1, 31536000), ("max_change_units", 0, 1000000),
                                   ("history_char_budget", 500, 100000), ("recovery_grace_seconds", 0, 86400),

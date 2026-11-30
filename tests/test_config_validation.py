@@ -115,3 +115,9 @@ def test_legacy_default_prompts_upgrade_without_touching_custom_text():
     custom = normalized({"planning_prompt": "我的自定义规划提示词。", "history_char_budget": 9000})
     assert custom["planning_prompt"] == "我的自定义规划提示词。"
     assert custom["history_char_budget"] == 9000
+
+
+def test_offline_session_fallback_defaults_true_and_must_be_bool():
+    assert normalized({})["offline_session_fallback"] is True
+    with pytest.raises(KRDError):
+        normalized({"offline_session_fallback": "yes"})

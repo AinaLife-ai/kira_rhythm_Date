@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import random
+from typing import Any
 
 from core.adapter import IMCapability
 
@@ -35,18 +36,34 @@ class SessionPolicy:
                 result.append(session)
         return result
 
-    async def session_catalog(self, persona_id: str | None = None) -> list[dict[str, str]]:
+    def adapter_available(self, adapter_name: str) -> bool:
+        """Return the live adapter state without caching or I/O."""
+        name = str(adapter_name or "").strip()
+        if not name:
+            return False
+        adapter = self.ctx.adapter_mgr.get_adapter(name)
+        return adapter is not None and bool(getattr(adapter, "is_running", True))
+
+    def session_adapter_available(self, sid: str) -> bool:
+        return self.adapter_available(str(sid or "").split(":", 1)[0])
+
+    async def session_catalog(self, persona_id: str | None = None) -> list[dict[str, Any]]:
         """Every IM session, before access or pool filters.
 
         The WebUI needs the full list so a blacklist can be edited (denied
         sessions must stay visible) and sessions can be added to a pool.
         """
         sessions = await self._im_sessions()
-        return [{"sid": session.sid, "title": session.session_title or session.sid,
-                 "adapter": session.adapter_name} for session in sessions]
+        result = []
+        for session in sessions:
+            sid = session.sid
+            adapter_name = getattr(session, "adapter_name", "") or sid.split(":", 1)[0]
+            result.append({"sid": sid, "title": session.session_title or sid,
+                           "adapter": adapter_name, "online": self.adapter_available(adapter_name)})
+        return result
 
     async def session_options(self, persona_id: str, kind: str = "execution", *,
-                              config: dict | None = None) -> list[dict[str, str]]:
+                              config: dict | None = None) -> list[dict[str, Any]]:
         config = config or await self.store.get_config(persona_id)
         sessions = await self._im_sessions()
         access = config["session_access"]
@@ -62,7 +79,9 @@ class SessionPolicy:
                 continue
             if pool_set and sid not in pool_set:
                 continue
-            result.append({"sid": sid, "title": session.session_title or sid, "adapter": session.adapter_name})
+            adapter_name = getattr(session, "adapter_name", "") or sid.split(":", 1)[0]
+            result.append({"sid": sid, "title": session.session_title or sid,
+                           "adapter": adapter_name, "online": self.adapter_available(adapter_name)})
         return result
 
     async def is_allowed(self, persona_id: str, sid: str, kind: str = "execution", *, config: dict | None = None) -> bool:
@@ -86,11 +105,11 @@ class SessionPolicy:
         return (bool(allowed), "ok" if allowed else "adapter_denied")
 
     async def require_target(self, persona_id: str, target: str, kind: str = "execution", *,
-                             options: list[dict[str, str]] | None = None, config: dict | None = None) -> str:
+                             options: list[dict[str, Any]] | None = None, config: dict | None = None) -> str:
         if not target or target in {"pool", "auto", f"pool:{kind}"}:
             selected = await self.select_session(persona_id, kind, options=options, config=config)
             if not selected:
-                raise KRDError("no_available_session", "No session is available for this persona and pool")
+                raise KRDError("no_available_session", "No online session is available for this persona and pool")
             return selected
         allowed = (any(item["sid"] == target for item in options) if options is not None else
                    await self.is_allowed(persona_id, target, kind, config=config))
@@ -98,9 +117,22 @@ class SessionPolicy:
             raise KRDError("session_denied", f"Session is not allowed: {target}")
         return target
 
-    async def select_session(self, persona_id: str, kind: str, *, options: list[dict[str, str]] | None = None,
+    async def select_session(self, persona_id: str, kind: str, *, options: list[dict[str, Any]] | None = None,
                              config: dict | None = None) -> str | None:
         options = await self.session_options(persona_id, kind, config=config) if options is None else options
+        if not options:
+            return None
+        available = []
+        for item in options:
+            if isinstance(item, dict):
+                sid = str(item.get("sid") or "")
+                adapter_name = str(item.get("adapter") or sid.split(":", 1)[0])
+            else:
+                sid = str(item)
+                adapter_name = sid.split(":", 1)[0]
+            if sid and self.adapter_available(adapter_name):
+                available.append(item)
+        options = available
         if not options:
             return None
         config = config or await self.store.get_config(persona_id)

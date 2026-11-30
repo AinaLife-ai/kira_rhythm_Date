@@ -4,7 +4,8 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 FW_312=${FW_312:-/var/minis/shared/kira312}
 FW_320=${FW_320:-/var/minis/shared/kira320}
 FW_330=${FW_330:-/var/minis/shared/kira330}
-for FW in "$FW_312" "$FW_320" "$FW_330"; do
+FW_340=${FW_340:-/var/minis/shared/kira340}
+for FW in "$FW_312" "$FW_320" "$FW_330" "$FW_340"; do
   if [ ! -d "$FW" ]; then
     echo "=== KRD $FW (skipped: framework not found) ==="
     continue

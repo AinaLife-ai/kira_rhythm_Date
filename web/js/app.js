@@ -1,13 +1,13 @@
-import { get, post, put, patch, upload, socket, ready } from './api.js?v=1.3.7'
-import { state, loadBootstrap, loadPlan, saveConfig, notify, fmt } from './store.js?v=1.3.7'
-import { UiIcon, TodayView, CalendarView, ChangesView, ThreadsView, TemplatesView, SettingsView, ItemEditor, DayStateEditor, DayTypeEditor, TemplateEditor, ThreadEditor, ThreadTouch, PlanBrief } from './views.js?v=1.3.7'
-import { planTemplates, themeTemplates } from './templates.js?v=1.3.7'
-import { PetCompanion } from './pet.js?v=1.3.7'
+import { get, post, put, patch, upload, socket, ready } from './api.js?v=1.3.8'
+import { state, loadBootstrap, loadPlan, saveConfig, notify, fmt } from './store.js?v=1.3.8'
+import { UiIcon, TodayView, CalendarView, ChangesView, ThreadsView, TemplatesView, SettingsView, ItemEditor, DayStateEditor, DayTypeEditor, TemplateEditor, ThreadEditor, ThreadTouch, PlanBrief } from './views.js?v=1.3.8'
+import { planTemplates, themeTemplates } from './templates.js?v=1.3.8'
+import { PetCompanion } from './pet.js?v=1.3.8'
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 const typeOfSeconds = (value) => !Number.isInteger(value)
 const MIN_REFRESH_SPIN_MS = 420
-const ASSET_VERSION = '1.3.7'
+const ASSET_VERSION = '1.3.8'
 const assetBase = window.PluginPageContext?.assetBase || '/static/plugin/kira_rhythm_Date/assets'
 const dateShift = (date, days) => {
   const value = new Date(`${date}T12:00:00Z`)
@@ -70,7 +70,6 @@ const app = Vue.createApp({
       calendarSyncing: false,
       calendarSyncMessage: "",
       draft: null,
-      allSessions: [],
       cityQuery: '',
       cityResults: [],
       weatherResult: '',
@@ -114,6 +113,9 @@ const app = Vue.createApp({
     }
   },
   computed: {
+    allSessions() {
+      return this.buildSessionCatalog()
+    },
     timezoneOptions() {
       const options = [
         ['system', '跟随宿主系统'], ['Asia/Shanghai', '中国标准时间 · 上海'], ['Asia/Hong_Kong', '香港时间'],
@@ -408,7 +410,7 @@ const app = Vue.createApp({
         }
         if (view === 'changes') await Promise.all([this.loadRecentPlans(), this.loadRuns(), this.loadDiff()])
         if (view === 'threads') await this.loadThreads()
-        if (view === 'settings') this.prepareSettings()
+        if (view === 'settings') { this.prepareSettings(); this.loadAllSessions().catch(() => {}) }
         if (view === 'calendar') await this.loadMonth()
         if (view === 'templates') await this.loadCustomTemplates()
       } catch (error) {
@@ -763,7 +765,12 @@ const app = Vue.createApp({
         if (updated) notify(`${date} 的规划已更新`)
         else notify(`规划仍在进行；${date} 暂未出现新版本，可稍后刷新`)
       } catch (error) {
-        notify(error.message, 'error')
+        const message = error?.code === 'no_available_session'
+          ? '当前没有可用的在线会话，请检查 KiraAI 适配器状态'
+          : error?.code === 'dispatch_failed'
+            ? '规划事件未能派发：目标适配器当前不可用，请检查 KiraAI 状态'
+            : error.message
+        notify(message, 'error')
       } finally {
         this.planningPending = false
       }
@@ -1192,6 +1199,7 @@ const app = Vue.createApp({
     },
     selectSettingsTab(tab) {
       this.settingsTab = tab
+      if (tab === 'sessions') this.loadAllSessions().catch(() => {})
       if (tab === 'weather') this.loadWeatherCredentials().catch(() => {})
     },
     async loadWeatherCredentials() {
@@ -1258,6 +1266,7 @@ const app = Vue.createApp({
       for (const key of ['blocked_execution_windows', 'quiet_delivery_windows', 'required_coverage_windows']) {
         if (!Array.isArray(this.draft[key])) this.draft[key] = []
       }
+      this.draft.offline_session_fallback ??= true
       this.draft.inject_day_state ??= true
       this.draft.inject_agenda ??= true
       this.draft.agenda_max_chars ??= 2400
@@ -1273,25 +1282,30 @@ const app = Vue.createApp({
       if (typeOfSeconds(review.interval_seconds)) review.interval_seconds = Math.round(Number(review.interval_minutes) * 60)
       if (typeOfSeconds(review.min_lead_seconds)) review.min_lead_seconds = Math.round(Number(review.min_lead_minutes) * 60)
       this.settingsBaseRevision = this.data.config_revision || 0
-      this.allSessions = this.buildSessionCatalog()
       this.diagnostics = null
       this.loadWeatherCredentials().catch(() => {})
     },
     buildSessionCatalog() {
+      const draft = this.draft || {}
       const catalog = [...(this.data.all_sessions || this.data.sessions || [])]
       const seen = new Set(catalog.map((entry) => entry.sid))
       const configured = [
-        ...(this.draft.session_access?.sessions || []).map((value) => value?.sid || value),
-        ...(this.draft.planning_pool?.sessions || []).map((value) => value?.sid || value),
-        ...(this.draft.execution_pool?.sessions || []).map((value) => value?.sid || value),
+        ...(draft.session_access?.sessions || []).map((value) => value?.sid || value),
+        ...(draft.planning_pool?.sessions || []).map((value) => value?.sid || value),
+        ...(draft.execution_pool?.sessions || []).map((value) => value?.sid || value),
       ]
       for (const raw of configured) {
         const sid = String(raw || '').trim()
         if (!sid || seen.has(sid)) continue
         seen.add(sid)
-        catalog.push({ sid, title: '未加载的会话', adapter: '', missing: true })
+        catalog.push({ sid, title: '未加载的会话', adapter: '', online: false, missing: true })
       }
       return catalog
+    },
+    async loadAllSessions() {
+      const persona = state.selectedPersona
+      const sessions = await get(`/sessions?scope=all&persona=${encodeURIComponent(persona)}`)
+      if (persona === state.selectedPersona) this.data.all_sessions = sessions
     },
     toggleAccess(sid) {
       const values = this.draft.session_access.sessions
@@ -1395,6 +1409,13 @@ const app = Vue.createApp({
           this.refresh({ reset: false, entry: false }).catch((error) => notify(error.message, 'error'))
         }, 400)
       })
+      this.sessionRefreshHandler = () => {
+        if (!document.hidden && state.view === 'settings' && this.settingsTab === 'sessions') {
+          this.loadAllSessions().catch(() => {})
+        }
+      }
+      document.addEventListener('visibilitychange', this.sessionRefreshHandler)
+      window.addEventListener('focus', this.sessionRefreshHandler)
       this.clockTimer = setInterval(() => { this.clockNow = Date.now() / 1000 }, 1000)
       this.initDeviceStatus().catch(() => {})
       this.stopTheme = window.PluginPageContext?.onThemeChange?.((dark) => {
@@ -1419,7 +1440,7 @@ const app = Vue.createApp({
 })
 
 // Keep the delete helper out of the component's public API surface.
-import { del as requestDelete } from './api.js?v=1.3.7'
+import { del as requestDelete } from './api.js?v=1.3.8'
 
 app.component('UiIcon', UiIcon)
 app.config.errorHandler = (err, vm, info) => { window.__krdVueError = String(err?.stack || err) + '\n' + info + '\nvm=' + (vm?.$options?.name || vm?.$?.type?.__name || vm?.$?.type?.name || 'unknown'); console.error(err, info, vm) }
