@@ -111,9 +111,11 @@ export const ItemCard = {
         <span class="item-label">行动</span>
         <p>{{ item.instruction }}</p>
       </div>
-      <p v-if="item.done_when" class="item-reason item-brief"><span class="item-label">完成</span>{{ item.done_when }}</p>
-      <p v-if="item.materials" class="item-reason item-brief"><span class="item-label">材料</span>{{ item.materials }}</p>
-      <p v-if="item.constraints" class="item-reason item-brief"><span class="item-label">边界</span>{{ item.constraints }}</p>
+      <div v-if="item.done_when || item.materials || item.constraints" class="item-brief-block">
+        <p v-if="item.done_when"><span class="item-label">完成</span>{{ item.done_when }}</p>
+        <p v-if="item.materials"><span class="item-label">材料</span>{{ item.materials }}</p>
+        <p v-if="item.constraints"><span class="item-label">边界</span>{{ item.constraints }}</p>
+      </div>
       <p v-if="item.reason" class="item-reason"><span class="item-label">调整</span>{{ item.reason }}</p>
       <div class="item-meta">
         <span class="meta-icon"><ui-icon name="clock" :size="13" /> {{ scheduleText }}</span>
@@ -202,6 +204,11 @@ export const TodayView = {
         <h2>{{ $root.nextItem.title }}</h2>
         <p>{{ $root.nextItem.intent || '按照自己的想法继续今天。' }}</p>
         <p v-if="$root.nextItem.instruction" class="mission-instruction">{{ $root.nextItem.instruction }}</p>
+        <div v-if="$root.nextItem.done_when || $root.nextItem.materials || $root.nextItem.constraints" class="mission-brief">
+          <p v-if="$root.nextItem.done_when"><span>完成</span>{{ $root.nextItem.done_when }}</p>
+          <p v-if="$root.nextItem.materials"><span>材料</span>{{ $root.nextItem.materials }}</p>
+          <p v-if="$root.nextItem.constraints"><span>边界</span>{{ $root.nextItem.constraints }}</p>
+        </div>
         <div class="mission-meta"><span>{{ $root.fmt.interaction($root.nextItem.interaction) }}</span><span v-if="$root.nextItem.target" class="mission-target" :title="nextTargetName ? nextTargetName + ' · ' + $root.nextItem.target : $root.nextItem.target"><ui-icon name="message" :size="11" /><template v-if="nextTargetName">{{ nextTargetName }} · </template><code class="target-id">{{ $root.nextItem.target }}</code></span><span v-if="$root.nextItem.execution_probability < 1">概率 {{ Math.round($root.nextItem.execution_probability * 100) }}%</span></div>
         <div class="mission-queue" v-if="$root.upcomingItems.length"><span class="queue-label">随后</span><div v-for="item in $root.upcomingItems" :key="item.id"><b>{{ $root.fmt.time(item.scheduled_at) }}</b><span>{{ item.title }}</span></div></div>
         <div class="mission-telemetry">
@@ -359,6 +366,11 @@ export const ThreadsView = {
           <h3>{{ thread.title }}</h3>
           <p class="thread-next"><span>下一步</span>{{ thread.next_step || '还没有写下一步' }}</p>
           <p class="thread-dossier">{{ thread.dossier || '还没有档案；可以在编辑里补充背景、约定细节和边界。' }}</p>
+          <div v-if="thread.done_when || thread.materials || thread.constraints" class="thread-brief">
+            <p v-if="thread.done_when"><span>完成</span>{{ thread.done_when }}</p>
+            <p v-if="thread.materials"><span>材料</span>{{ thread.materials }}</p>
+            <p v-if="thread.constraints"><span>边界</span>{{ thread.constraints }}</p>
+          </div>
           <div class="thread-meta">
             <span v-if="thread.due">{{ $root.threadDueLabel(thread) }}</span>
             <span v-else>无截止</span>
