@@ -168,6 +168,7 @@ async def rhythm_update(event, operations: list[dict], reason: str = "", **kwarg
         thread_responses = []
         changed_plan_ids = set()
         deleted_plan_ids = set()
+        brief_thread_ids = set()
         async with runtime.store.transaction():
             for operation in operations:
                 if not isinstance(operation, dict):
@@ -208,10 +209,10 @@ async def rhythm_update(event, operations: list[dict], reason: str = "", **kwarg
                     block_title = str(operation.get("block_title") or operation.get("block") or "生活片段")
                     raw_item = operation.get("item")
                     if not isinstance(raw_item, dict) or not raw_item:
-                        keys = ("title", "intent", "instruction", "schedule", "at", "start", "end",
-                                "occurrences", "window_mode", "interval_minutes", "interval_seconds",
-                                "target", "interaction", "probability", "execution_probability",
-                                "category", "thread_id")
+                        keys = ("title", "intent", "instruction", "done_when", "materials", "constraints",
+                                "schedule", "at", "start", "end", "occurrences", "window_mode",
+                                "interval_minutes", "interval_seconds", "target", "interaction",
+                                "probability", "execution_probability", "category", "thread_id")
                         raw_item = {key: operation[key] for key in keys if key in operation}
                     if not raw_item:
                         raise KRDError("item_required", "append_item needs item or flat item fields")
@@ -267,6 +268,8 @@ async def rhythm_update(event, operations: list[dict], reason: str = "", **kwarg
                 else:
                     raise KRDError("invalid_operation", f"Unknown operation type: {kind}")
                 results.append({"type": kind, "result": result})
+                if kind in {"thread_add", "thread_update"} and isinstance(result, dict) and result.get("id"):
+                    brief_thread_ids.add(str(result["id"]))
             if thread_responses:
                 if runtime.threads is None:
                     raise KRDError("runtime_unavailable", "Thread service is unavailable")
@@ -283,7 +286,16 @@ async def rhythm_update(event, operations: list[dict], reason: str = "", **kwarg
         cfg = await runtime.store.get_config(persona_id)
         tz_name = runtime.plans.policy.timezone_name(cfg)
         host = host_tz(runtime)
+        warnings = []
+        if brief_thread_ids and runtime.threads is not None:
+            for identifier in sorted(brief_thread_ids):
+                row = await runtime.store.one(
+                    "SELECT * FROM threads WHERE id=? AND persona_id=?", (identifier, persona_id))
+                if row:
+                    warnings.extend(runtime.threads.brief_warnings(row))
         payload = {"ok": True, "results": results}
+        if warnings:
+            payload["warnings"] = warnings
         if host != tz_name:
             payload["timezone"] = tz_name
         return dumps(prepare_llm_payload(payload, tz_name, host, drop=("source",)))

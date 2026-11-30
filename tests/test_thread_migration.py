@@ -31,13 +31,15 @@ async def test_v1_database_migrates_additively(tmp_path):
     await migrated.initialize()
     try:
         item_columns = {row["name"] for row in await migrated.all("PRAGMA table_info(items)")}
+        thread_columns = {row["name"] for row in await migrated.all("PRAGMA table_info(threads)")}
         run_columns = {row["name"] for row in await migrated.all("PRAGMA table_info(planning_runs)")}
-        assert "thread_id" in item_columns
+        assert {"thread_id", "done_when", "materials", "constraints"} <= item_columns
+        assert {"done_when", "materials", "constraints"} <= thread_columns
         assert {"required_thread_ids_json", "response_status"} <= run_columns
         tables = {row["name"] for row in await migrated.all(
             "SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"threads", "thread_logs", "thread_responses"} <= tables
         version = await migrated.one("PRAGMA user_version")
-        assert version["user_version"] == 2
+        assert version["user_version"] == 3
     finally:
         await migrated.close()

@@ -204,10 +204,12 @@ async def import_commit(runtime, persona_id: str, data: dict[str, Any]) -> dict[
                 raise KRDError("invalid_import", "Imported thread priority is outside 0..3")
             due_at = ThreadService._parse_due(row.get("due_at", ""))
             await db.execute(
-                "INSERT INTO threads(id,persona_id,kind,title,dossier,status,priority,next_step,due_at,"
-                "last_touched,created_at,updated_at,source,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO threads(id,persona_id,kind,title,dossier,done_when,materials,constraints,status,"
+                "priority,next_step,due_at,last_touched,created_at,updated_at,source,created_by,updated_by) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (identifier, persona_id, kind, str(row.get("title", ""))[:120],
-                 str(row.get("dossier", ""))[:2000], status,
+                 str(row.get("dossier", ""))[:2000], str(row.get("done_when") or "")[:500],
+                 str(row.get("materials") or "")[:2000], str(row.get("constraints") or "")[:1000], status,
                  priority, str(row.get("next_step", ""))[:200],
                  due_at, float(row.get("last_touched", timestamp)),
                  float(row.get("created_at", timestamp)), float(row.get("updated_at", timestamp)),
@@ -257,12 +259,15 @@ async def import_commit(runtime, persona_id: str, data: dict[str, Any]) -> dict[
                         state = "scheduled"
                     old_thread = str(item.get("thread_id", ""))
                     await db.execute(
-                        "INSERT INTO items(id,plan_id,block_id,series_id,title,intent,instruction,position,schedule_json,"
-                        "scheduled_at,target,interaction,category,thread_id,execution_probability,state,revision,reason,"
-                        "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)",
+                        "INSERT INTO items(id,plan_id,block_id,series_id,title,intent,instruction,done_when,materials,"
+                        "constraints,position,schedule_json,scheduled_at,target,interaction,category,thread_id,"
+                        "execution_probability,state,revision,reason,created_at,updated_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)",
                         (item_id, plan_id, block_id, new_id("ser") if item.get("series_id") else "",
                          str(item.get("title", "未命名生活小项"))[:160], str(item.get("intent", ""))[:1000],
-                         str(item.get("instruction", ""))[:6000], int(item.get("position", 0)), dumps(schedule), scheduled_at,
+                         str(item.get("instruction", ""))[:6000], str(item.get("done_when") or "")[:500],
+                         str(item.get("materials") or "")[:2000], str(item.get("constraints") or "")[:1000],
+                         int(item.get("position", 0)), dumps(schedule), scheduled_at,
                          str(item.get("target", "")), str(item.get("interaction", "auto")), str(item.get("category", ""))[:60],
                          thread_ids.get(old_thread, ""), float(item.get("execution_probability", 1)), state,
                          str(item.get("reason", ""))[:1000], timestamp, timestamp))

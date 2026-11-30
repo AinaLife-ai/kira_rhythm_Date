@@ -1,4 +1,4 @@
-import { get, put } from './api.js?v=1.3.8'
+import { get, put } from './api.js?v=1.3.9'
 
 export const state = Vue.reactive({
   loading: true,
@@ -122,7 +122,8 @@ export const fmt = {
   },
   field(value) {
     return ({
-      title: '标题', intent: '意图', instruction: '执行说明', schedule: '时间', interaction: '互动方式',
+      title: '标题', intent: '意图', instruction: '执行说明', done_when: '完成标准', materials: '材料',
+      constraints: '边界', schedule: '时间', interaction: '互动方式',
       target: '目标会话', execution_probability: '执行概率', state: '状态', category: '分类',
       planned_appearance: '预计服装', planned_mood: '预计心情', overview: '整体概述',
       day_type_id: '日型', start: '开始', end: '结束', at: '时刻', type: '时间类型',

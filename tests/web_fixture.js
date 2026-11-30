@@ -21,7 +21,7 @@ const plan = {
       { id: 'i2', title: '读一会儿书', intent: '在忙碌之前保留自己的空间', schedule: { type: 'exact', at: '10:00' }, scheduled_at: at(10), execution_probability: 1, interaction: 'silent', target: 'qq:dm:99999', state: 'triggered_silent', category: 'reading' },
     ] },
     { id: 'b2', title: '傍晚与夜里', color: '#77d6b3', meta: {}, items: [
-      { id: 'i3', title: '随意走走', intent: '换一换节奏，看看外面', schedule: { type: 'window', start: '18:00', end: '19:00' }, scheduled_at: at(18, 36), execution_probability: .8, interaction: 'auto', target: 'qq:gm:70001', state: 'scheduled', category: '' },
+      { id: 'i3', title: '随意走走', intent: '换一换节奏，看看外面', instruction: '去小区南门走一圈', done_when: '散步结束回到桌前', materials: '小区南门', constraints: '不带手机', schedule: { type: 'window', start: '18:00', end: '19:00' }, scheduled_at: at(18, 36), execution_probability: .8, interaction: 'auto', target: 'qq:gm:70001', state: 'scheduled', category: '' },
       { id: 'i4', title: '整理今天', intent: '让今天完整地收尾', instruction: '', schedule: { type: 'exact', at: '22:20' }, scheduled_at: at(22, 20), execution_probability: 1, interaction: 'auto', target: 'qq:dm:10001', state: 'scheduled', category: '' },
     ] },
   ],

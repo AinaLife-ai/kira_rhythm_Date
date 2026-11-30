@@ -173,3 +173,18 @@ def test_offline_adapter_filter_and_fallback_contract():
     assert "session-offline" in views and ".session-offline" in css
     assert "当前没有可用的在线会话" in app
     assert "online: false" in fixture and "offline_session_fallback: true" in fixture
+
+def test_task_brief_fields_and_prompt_contract():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    config = (ROOT / "krd" / "config.py").read_text(encoding="utf-8")
+    views = (ROOT / "web" / "js" / "views.js").read_text(encoding="utf-8")
+    app = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    for token in ("done_when", "materials", "constraints"):
+        assert token in main and token in views
+    assert "done_when: form.done_when" in app
+    assert "materials: form.materials" in app
+    assert "constraints: form.constraints" in app
+    assert "两边共有 done_when" in config
+    assert '"execution_excerpt_chars": 800' in config
+    assert "完成标准" in views and "材料" in views and "边界" in views
+    assert "done_when 完成/验收标准" in config

@@ -1148,6 +1148,7 @@ body { background:#08090c; }
 .item-instruction { margin-top:8px; padding:8px 9px; border:1px solid rgba(255,255,255,.1); border-left:2px solid var(--nte-cyan); background:rgba(255,255,255,.025); }
 .item-instruction p { margin:4px 0 0; color:var(--nte-ink); font-size:9px; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; max-height:11em; overflow:auto; scrollbar-width:thin; }
 .item-reason { margin:7px 0 0; color:var(--nte-faint); font-size:8px; line-height:1.5; }
+.item-brief { white-space:pre-wrap; overflow-wrap:anywhere; max-height:8em; overflow:auto; scrollbar-width:thin; }
 .item-target { max-width:100%; flex:0 1 auto; min-width:0; overflow:hidden; color:var(--nte-dim) !important; }
 .item-target .target-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .target-sep { flex:0 0 auto; color:var(--nte-faint); }

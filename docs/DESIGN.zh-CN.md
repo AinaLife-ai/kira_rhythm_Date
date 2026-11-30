@@ -1084,4 +1084,4 @@ KiraAI 会话记忆会把 assistant 的 `tool_calls`（含完整 plans JSON）�
 
 ### 20.7 迁移
 
-`PRAGMA user_version=2`：仅新增 `items.thread_id`、`planning_runs.required_thread_ids_json/response_status` 和 threads 三张表；旧计划、旧运行、旧配置不改写。导出格式 v2，导入兼容 v1/v2。
+`PRAGMA user_version=3`：增量新增 `items.thread_id/done_when/materials/constraints`、`threads.done_when/materials/constraints`、`planning_runs.required_thread_ids_json/response_status`；旧计划、旧运行、旧配置不改写。导出格式 v2，导入兼容 v1/v2。

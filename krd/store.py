@@ -34,6 +34,7 @@ CREATE INDEX IF NOT EXISTS blocks_plan ON blocks(plan_id, position);
 CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, block_id TEXT NOT NULL, series_id TEXT NOT NULL DEFAULT '',
     title TEXT NOT NULL, intent TEXT NOT NULL DEFAULT '', instruction TEXT NOT NULL DEFAULT '',
+    done_when TEXT NOT NULL DEFAULT '', materials TEXT NOT NULL DEFAULT '', constraints TEXT NOT NULL DEFAULT '',
     position INTEGER NOT NULL DEFAULT 0, schedule_json TEXT NOT NULL, scheduled_at REAL NOT NULL,
     target TEXT NOT NULL, interaction TEXT NOT NULL DEFAULT 'auto', category TEXT NOT NULL DEFAULT '',
     thread_id TEXT NOT NULL DEFAULT '',
@@ -69,6 +70,7 @@ CREATE INDEX IF NOT EXISTS planning_persona ON planning_runs(persona_id, status,
 CREATE TABLE IF NOT EXISTS threads (
     id TEXT PRIMARY KEY, persona_id TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'goal', title TEXT NOT NULL, dossier TEXT NOT NULL DEFAULT '',
+    done_when TEXT NOT NULL DEFAULT '', materials TEXT NOT NULL DEFAULT '', constraints TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'open', priority INTEGER NOT NULL DEFAULT 1,
     next_step TEXT NOT NULL DEFAULT '', due_at TEXT NOT NULL DEFAULT '',
     last_touched REAL NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL,
@@ -173,6 +175,12 @@ class Store:
         """Additive schema upgrades for existing installs. Never rewrites user data."""
         columns = (
             ("items", "thread_id", "TEXT NOT NULL DEFAULT ''"),
+            ("items", "done_when", "TEXT NOT NULL DEFAULT ''"),
+            ("items", "materials", "TEXT NOT NULL DEFAULT ''"),
+            ("items", "constraints", "TEXT NOT NULL DEFAULT ''"),
+            ("threads", "done_when", "TEXT NOT NULL DEFAULT ''"),
+            ("threads", "materials", "TEXT NOT NULL DEFAULT ''"),
+            ("threads", "constraints", "TEXT NOT NULL DEFAULT ''"),
             ("planning_runs", "required_thread_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("planning_runs", "response_status", "TEXT NOT NULL DEFAULT ''"),
         )
@@ -182,7 +190,7 @@ class Store:
                 existing = {row[1] for row in await cursor.fetchall()}
                 if column not in existing:
                     await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
-            await db.execute("PRAGMA user_version=2")
+            await db.execute("PRAGMA user_version=3")
 
     async def close(self) -> None:
         if self.read_db is not None:

@@ -22,6 +22,9 @@ PLAN_ITEM_SCHEMA = {
         "title": {"type": "string", "description": "小项标题。"},
         "intent": {"type": "string", "description": "为什么安排这个小项。"},
         "instruction": {"type": "string", "description": "小项触发时具体做什么。"},
+        "done_when": {"type": "string", "description": "完成标准：怎样算做完；建议填写。"},
+        "materials": {"type": "string", "description": "材料：文件路径、工具名、会话 ID、链接或草稿位置等；只写确定的，不确定就写执行时如何生产或定位。"},
+        "constraints": {"type": "string", "description": "边界：这次不准备做的；只写会改变行为的。"},
         "at": {"type": "string", "description": "精确本地时间 HH:MM 或 HH:MM:SS；与 start/end 二选一。"},
         "start": {"type": "string", "description": "时间窗开始 HH:MM 或 HH:MM:SS。"},
         "end": {"type": "string", "description": "时间窗结束 HH:MM 或 HH:MM:SS。"},
@@ -87,7 +90,7 @@ class KRDPlugin(ApiMixin, BasePlugin):
 
     @register.tool(
         name="rhythm_update",
-        description="调整日程/DayState/目标/梦与体验。operations[] type: day_state, record_experience, update_item, append_item, delete_item, delete_block, thread_add/touch/update/close/response；delete_day 仅用户，删除仍受数量/必需时段校验。update_item 用 item_id + patch 或平铺字段（title/intent/instruction/schedule/at/start/end/target/interaction/probability 等）；append_item 用 plan_id 或 date、block/block_title、item 或平铺字段（同 update_item）；时间 at 或 start/end（HH:MM[:SS]）。thread_response 仅在上下文有 threads_requiring_response 时逐条回应 advance/defer/waiting/no_change + 依据；threads_reference 不要求。目标层启用时 thread_add 可带 dossier/next_step，thread_update 可改 dossier/next_step/due_at/priority/status；thread_touch 执行小项带 item_id。",
+        description="调整日程/DayState/目标/梦与体验。operations[] type: day_state, record_experience, update_item, append_item, delete_item, delete_block, thread_add/touch/update/close/response。update_item 用 item_id + patch/平铺字段（title/intent/instruction/done_when/materials/constraints/schedule/at/start/end/target/interaction/probability）；append_item 用 plan_id/date、block、item/平铺字段（同 update_item）；时间 at 或 start/end（HH:MM[:SS]）。thread_response 仅回应 threads_requiring_response（advance/defer/waiting/no_change + 依据）；threads_reference 不要求。目标层启用时 thread_add 可用 dossier/next_step/done_when/materials/constraints，thread_update 可改同名字段/due_at/priority/status；thread_touch 执行小项带 item_id，可带 next_step。",
         params={"type": "object", "properties": {"operations": {"type": "array", "items": {"type": "object"}}, "reason": {"type": "string"}}, "required": ["operations"]},
     )
     async def rhythm_update(self, event, **kwargs):

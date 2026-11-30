@@ -23,7 +23,8 @@ async def source_export(runtime, persona="persona-a"):
     day = (datetime.now().date() + timedelta(days=1)).isoformat()
     result = await runtime.plans.apply_plan(persona, {"date": day, "title": "可移植计划", "blocks": [{
         "title": "组", "items": [{"title": "未来小项", "schedule": {"type": "exact", "at": "09:00"},
-                                  "target": "qq:dm:10001", "interaction": "auto"}],
+                                  "target": "qq:dm:10001", "interaction": "auto",
+                                  "done_when": "完成标准", "materials": "材料路径", "constraints": "边界"}],
     }]}, actor="user", expected_revision=0)
     item = result["plan"]["blocks"][0]["items"][0]
     await runtime.plans.record_experience(persona, day, "一段体验", item_id=item["id"])
@@ -47,6 +48,9 @@ async def test_export_excludes_global_weather_cache_and_import_remaps_ids(runtim
     source_item = data["tables"]["items"][0]
     imported_item = imported["blocks"][0]["items"][0]
     assert imported_item["id"] != source_item["id"]
+    assert imported_item["done_when"] == "完成标准"
+    assert imported_item["materials"] == "材料路径"
+    assert imported_item["constraints"] == "边界"
     experiences = await runtime.plans.experiences("persona-b", source_plan["date"])
     assert experiences[0]["item_id"] == imported_item["id"]
     again = await import_commit(runtime, "persona-b", data)
@@ -85,3 +89,17 @@ async def test_import_rolls_back_all_days_on_later_invalid_item(runtime):
         await import_commit(runtime, "persona-b", data)
     assert await runtime.store.all("SELECT * FROM plans WHERE persona_id='persona-b'") == []
     assert await runtime.store.all("SELECT * FROM experiences WHERE persona_id='persona-b'") == []
+
+@pytest.mark.asyncio
+async def test_import_thread_brief_fields(runtime):
+    await runtime.threads.add("persona-a", {
+        "kind": "project", "title": "任务", "dossier": "背景",
+        "done_when": "交付", "materials": "草稿", "constraints": "不删改", "next_step": "继续",
+    })
+    data = await export_data(runtime, "persona-a")
+    result = await import_commit(runtime, "persona-b", data)
+    assert result["imported_threads"] == 1
+    rows = await runtime.store.all("SELECT * FROM threads WHERE persona_id='persona-b'")
+    assert rows[0]["done_when"] == "交付"
+    assert rows[0]["materials"] == "草稿"
+    assert rows[0]["constraints"] == "不删改"

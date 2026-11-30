@@ -13,7 +13,7 @@ from .store import Store, dumps, loads
 from .timeutils import compiled_windows, parse_date, sample_window, timezone, to_utc, window_utc
 
 PLAN_FIELDS = ("title", "overview", "planned_appearance", "planned_mood")
-ITEM_FIELDS = ("title", "intent", "instruction", "schedule", "target", "interaction", "category", "execution_probability", "thread_id")
+ITEM_FIELDS = ("title", "intent", "instruction", "done_when", "materials", "constraints", "schedule", "target", "interaction", "category", "execution_probability", "thread_id")
 
 
 def item_json(row: dict[str, Any]) -> dict[str, Any]:
@@ -316,6 +316,9 @@ class PlanService:
                         "title": str(raw_item.get("title", "未命名生活小项"))[:160],
                         "intent": str(raw_item.get("intent", ""))[:1000],
                         "instruction": str(raw_item.get("instruction", ""))[:6000],
+                        "done_when": str(raw_item.get("done_when") or "")[:500],
+                        "materials": str(raw_item.get("materials") or "")[:2000],
+                        "constraints": str(raw_item.get("constraints") or "")[:1000],
                         "position": int(raw_item.get("position", len(block["items"]))),
                         "schedule": copy.deepcopy(schedule), "scheduled_at": timestamp,
                         "target": target, "interaction": interaction,
@@ -495,9 +498,10 @@ class PlanService:
                         raise KRDError("invalid_item_state", "New items must start as scheduled or cancelled")
                     item_revision = previous["revision"] + 1 if previous else 1
                     await db.execute(
-                        "INSERT INTO items(id,plan_id,block_id,series_id,title,intent,instruction,position,schedule_json,scheduled_at,target,interaction,category,thread_id,execution_probability,state,revision,reason,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
-                        "ON CONFLICT(id) DO UPDATE SET block_id=excluded.block_id,series_id=excluded.series_id,title=excluded.title,intent=excluded.intent,instruction=excluded.instruction,position=excluded.position,schedule_json=excluded.schedule_json,scheduled_at=excluded.scheduled_at,target=excluded.target,interaction=excluded.interaction,category=excluded.category,thread_id=excluded.thread_id,execution_probability=excluded.execution_probability,state=excluded.state,revision=excluded.revision,reason=excluded.reason,updated_at=excluded.updated_at",
+                        "INSERT INTO items(id,plan_id,block_id,series_id,title,intent,instruction,done_when,materials,constraints,position,schedule_json,scheduled_at,target,interaction,category,thread_id,execution_probability,state,revision,reason,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                        "ON CONFLICT(id) DO UPDATE SET block_id=excluded.block_id,series_id=excluded.series_id,title=excluded.title,intent=excluded.intent,instruction=excluded.instruction,done_when=excluded.done_when,materials=excluded.materials,constraints=excluded.constraints,position=excluded.position,schedule_json=excluded.schedule_json,scheduled_at=excluded.scheduled_at,target=excluded.target,interaction=excluded.interaction,category=excluded.category,thread_id=excluded.thread_id,execution_probability=excluded.execution_probability,state=excluded.state,revision=excluded.revision,reason=excluded.reason,updated_at=excluded.updated_at",
                         (item["id"], plan_id, block["id"], item["series_id"], item["title"], item["intent"], item["instruction"],
+                         item.get("done_when", ""), item.get("materials", ""), item.get("constraints", ""),
                          item["position"], dumps(item["schedule"]), item["scheduled_at"], item["target"], item["interaction"],
                          item["category"], item["thread_id"], item["execution_probability"], item.get("state", "scheduled"), item_revision,
                          item["reason"], previous["created_at"] if previous else timestamp, timestamp))
@@ -720,7 +724,8 @@ class PlanService:
                     found = True
                     if item["state"] in {"queued", "running"}:
                         raise KRDError("item_running", "Cannot edit a running item")
-                    for key in ("title", "intent", "instruction", "target", "interaction", "category", "execution_probability", "schedule", "state", "thread_id"):
+                    for key in ("title", "intent", "instruction", "done_when", "materials", "constraints",
+                                "target", "interaction", "category", "execution_probability", "schedule", "state", "thread_id"):
                         if key in patch:
                             item[key] = patch[key]
                     item["reason"] = reason or patch.get("reason", "")
