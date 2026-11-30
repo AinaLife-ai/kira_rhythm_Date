@@ -374,6 +374,15 @@ class ContextBuilder:
                        for item in block.get("items", []) if item.get("state") not in {"deleted", "cancelled"}]}
             for plan in future_plans
         ]
+        linked_ids: list[str] = []
+        for plan in ([current] if current else []) + future_plans:
+            for block in plan.get("blocks", []):
+                for item in block.get("items", []):
+                    if item.get("state") in {"deleted", "cancelled"}:
+                        continue
+                    identifier = str(item.get("thread_id") or "")
+                    if identifier and identifier not in linked_ids:
+                        linked_ids.append(identifier)
         threads_enabled = bool(base_config.get("threads", {}).get("enabled", True))
         run_id = str(metadata.get("run_id", "") or "")
         try:
@@ -387,6 +396,16 @@ class ContextBuilder:
                 if self.threads and thread_payload.get("required") else []
         except Exception:
             unanswered = []
+        linked_threads = []
+        if threads_enabled and self.threads and linked_ids:
+            known_thread_ids = {str(row.get("id") or "") for row in thread_payload.get("threads", [])}
+            remaining_ids = [identifier for identifier in linked_ids if identifier not in known_thread_ids]
+            if remaining_ids:
+                try:
+                    linked_threads = await self.threads.linked_payload(
+                        persona_id, remaining_ids, config=base_config)
+                except Exception:
+                    linked_threads = []
         instruction = base_config["planning_prompt"]
         thread_settings = base_config.get("threads", {})
         empty_mode = str(thread_settings.get("empty_mode", "nudge"))
@@ -452,6 +471,8 @@ class ContextBuilder:
                 if thread_payload.get("more"):
                     payload["threads_more"] = thread_payload["more"]
                 payload["threads_note"] = "目标/约定仅供参考；可按需推进或打卡，未回应不会阻断本次规划。"
+        if linked_threads:
+            payload["linked_threads"] = linked_threads
         if unanswered and thread_payload.get("required"):
             payload["unanswered_threads"] = unanswered
         try:
@@ -578,7 +599,8 @@ class ContextBuilder:
             "thread": item_thread,
             "plan": {key: plan[key] for key in ("date", "title", "overview", "planned_appearance", "planned_mood", "revision")},
             "current_item": {
-                **{key: item[key] for key in ("title", "intent", "instruction", "target", "interaction",
+                **{key: item[key] for key in ("title", "intent", "instruction", "done_when", "materials",
+                                              "constraints", "target", "interaction",
                                               "execution_probability", "state", "schedule", "thread_id") if key in item},
                 "id": self._short_item_id(item["id"]),
                 **self._clock_fields(item.get("scheduled_at"), plan["date"], tz_name),
@@ -674,7 +696,8 @@ class ContextBuilder:
                 if item.get("state") == "deleted":
                     continue
                 view = {key: item[key] for key in (
-                    "title", "intent", "schedule", "target", "interaction", "category",
+                    "title", "intent", "done_when", "materials", "constraints",
+                    "schedule", "target", "interaction", "category",
                     "execution_probability", "state") if key in item}
                 if include_instruction:
                     view["instruction"] = str(item.get("instruction") or "")[:instruction_chars]
@@ -815,14 +838,40 @@ class ContextBuilder:
             logs = thread.get("logs")
             if isinstance(logs, list) and logs:
                 thread["logs"] = []
+                thread["logs_omitted"] = True
                 payload["truncated"] = True
                 return True
             dossier = str(thread.get("dossier") or "")
             if len(dossier) > 301:
                 thread["dossier"] = dossier[:300] + "…"
+                thread["dossier_truncated"] = True
                 payload["truncated"] = True
                 return True
             return False
+
+        def trim_aux_context() -> bool:
+            for key in ("weather", "recent_pattern", "recent_changes", "today_changes"):
+                if key in payload:
+                    payload.pop(key, None)
+                    payload["truncated"] = True
+                    return True
+            return False
+
+        def trim_calendar() -> bool:
+            calendar = payload.get("calendar")
+            if isinstance(calendar, dict) and calendar:
+                payload.pop("calendar", None)
+                payload["truncated"] = True
+                return True
+            return False
+
+        def trim_linked_threads() -> bool:
+            threads = payload.get("linked_threads")
+            if not isinstance(threads, list) or not threads:
+                return False
+            threads.pop()
+            payload["truncated"] = True
+            return True
 
         def trim_threads() -> bool:
             # Required threads are a hard contract: never remove a row from
@@ -836,19 +885,22 @@ class ContextBuilder:
                     dossier = str(thread.get("dossier") or "")
                     if len(dossier) > 301:
                         thread["dossier"] = dossier[:300] + "…"
+                        thread["dossier_truncated"] = True
                         payload["truncated"] = True
                         return True
                 for thread in reversed(threads):
                     logs = thread.get("logs")
                     if isinstance(logs, list) and logs:
                         thread["logs"] = []
+                        thread["logs_omitted"] = True
                         payload["truncated"] = True
                         return True
                 # Last resort: keep every required id, but reduce each entry to
                 # the fields needed to make a response decision.
                 changed = False
                 compact_keys = ("id", "short_id", "kind", "title", "status", "priority",
-                                "next_step", "due_at", "due", "due_in_days", "overdue",
+                                "next_step", "done_when", "materials", "constraints",
+                                "due_at", "due", "due_in_days", "overdue",
                                 "dossier", "response_required")
                 for thread in threads:
                     if any(key not in thread for key in ("id", "response_required")):
@@ -872,12 +924,14 @@ class ContextBuilder:
                 dossier = str(thread.get("dossier") or "")
                 if len(dossier) > 301:
                     thread["dossier"] = dossier[:300] + "…"
+                    thread["dossier_truncated"] = True
                     payload["truncated"] = True
                     return True
             for thread in reversed(threads):
                 logs = thread.get("logs")
                 if isinstance(logs, list) and len(logs) > 1:
                     logs.pop()
+                    thread["logs_truncated"] = True
                     payload["truncated"] = True
                     return True
             if len(threads) > 3:
@@ -919,8 +973,9 @@ class ContextBuilder:
                 return True
             return False
 
-        reducers = [trim_diff, trim_siblings, trim_item_thread, trim_digest, trim_outcomes,
-                    trim_unfinished, trim_future, trim_full, trim_threads]
+        reducers = [trim_diff, trim_siblings, trim_digest, trim_outcomes,
+                    trim_unfinished, trim_future, trim_aux_context, trim_calendar,
+                    trim_full, trim_linked_threads, trim_item_thread, trim_threads]
         for reducer in reducers:
             while reducer():
                 if len(text()) <= limit:

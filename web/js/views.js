@@ -1,5 +1,5 @@
-import { fmt } from './store.js?v=1.3.8'
-import { planTemplates, themeTemplates } from './templates.js?v=1.3.8'
+import { fmt } from './store.js?v=1.3.9'
+import { planTemplates, themeTemplates } from './templates.js?v=1.3.9'
 
 const ICON_PATHS = {
   home: ['M3 11.5 12 4l9 7.5', 'M5.5 10.5V20h13v-9.5', 'M9.5 20v-6h5v6'],
@@ -111,6 +111,11 @@ export const ItemCard = {
         <span class="item-label">行动</span>
         <p>{{ item.instruction }}</p>
       </div>
+      <div v-if="(item.done_when || '').trim() || (item.materials || '').trim() || (item.constraints || '').trim()" class="item-brief-block">
+        <p v-if="(item.done_when || '').trim()"><span class="item-label">完成</span>{{ item.done_when }}</p>
+        <p v-if="(item.materials || '').trim()"><span class="item-label">材料</span>{{ item.materials }}</p>
+        <p v-if="(item.constraints || '').trim()"><span class="item-label">边界</span>{{ item.constraints }}</p>
+      </div>
       <p v-if="item.reason" class="item-reason"><span class="item-label">调整</span>{{ item.reason }}</p>
       <div class="item-meta">
         <span class="meta-icon"><ui-icon name="clock" :size="13" /> {{ scheduleText }}</span>
@@ -199,6 +204,11 @@ export const TodayView = {
         <h2>{{ $root.nextItem.title }}</h2>
         <p>{{ $root.nextItem.intent || '按照自己的想法继续今天。' }}</p>
         <p v-if="$root.nextItem.instruction" class="mission-instruction">{{ $root.nextItem.instruction }}</p>
+        <div v-if="($root.nextItem.done_when || '').trim() || ($root.nextItem.materials || '').trim() || ($root.nextItem.constraints || '').trim()" class="mission-brief">
+          <p v-if="($root.nextItem.done_when || '').trim()"><span>完成</span>{{ $root.nextItem.done_when }}</p>
+          <p v-if="($root.nextItem.materials || '').trim()"><span>材料</span>{{ $root.nextItem.materials }}</p>
+          <p v-if="($root.nextItem.constraints || '').trim()"><span>边界</span>{{ $root.nextItem.constraints }}</p>
+        </div>
         <div class="mission-meta"><span>{{ $root.fmt.interaction($root.nextItem.interaction) }}</span><span v-if="$root.nextItem.target" class="mission-target" :title="nextTargetName ? nextTargetName + ' · ' + $root.nextItem.target : $root.nextItem.target"><ui-icon name="message" :size="11" /><template v-if="nextTargetName">{{ nextTargetName }} · </template><code class="target-id">{{ $root.nextItem.target }}</code></span><span v-if="$root.nextItem.execution_probability < 1">概率 {{ Math.round($root.nextItem.execution_probability * 100) }}%</span></div>
         <div class="mission-queue" v-if="$root.upcomingItems.length"><span class="queue-label">随后</span><div v-for="item in $root.upcomingItems" :key="item.id"><b>{{ $root.fmt.time(item.scheduled_at) }}</b><span>{{ item.title }}</span></div></div>
         <div class="mission-telemetry">
@@ -356,6 +366,11 @@ export const ThreadsView = {
           <h3>{{ thread.title }}</h3>
           <p class="thread-next"><span>下一步</span>{{ thread.next_step || '还没有写下一步' }}</p>
           <p class="thread-dossier">{{ thread.dossier || '还没有档案；可以在编辑里补充背景、约定细节和边界。' }}</p>
+          <div v-if="(thread.done_when || '').trim() || (thread.materials || '').trim() || (thread.constraints || '').trim()" class="thread-brief">
+            <p v-if="(thread.done_when || '').trim()"><span>完成</span>{{ thread.done_when }}</p>
+            <p v-if="(thread.materials || '').trim()"><span>材料</span>{{ thread.materials }}</p>
+            <p v-if="(thread.constraints || '').trim()"><span>边界</span>{{ thread.constraints }}</p>
+          </div>
           <div class="thread-meta">
             <span v-if="thread.due">{{ $root.threadDueLabel(thread) }}</span>
             <span v-else>无截止</span>
@@ -383,6 +398,9 @@ export const ThreadEditor = {
         kind: source.kind || 'goal',
         title: source.title || '',
         dossier: source.dossier || '',
+        done_when: source.done_when || '',
+        materials: source.materials || '',
+        constraints: source.constraints || '',
         status: source.status || 'open',
         priority: source.priority ?? 1,
         next_step: source.next_step || '',
@@ -410,6 +428,9 @@ export const ThreadEditor = {
       <label><span>状态</span><select v-model="form.status"><option v-for="status in statusOptions" :key="status.id" :value="status.id">{{ status.label }}</option></select></label>
       <label class="wide-field"><span>标题</span><input v-model="form.title" maxlength="120" placeholder="例如：给阿岚画头像"></label>
       <label class="wide-field"><span>档案</span><textarea rows="8" v-model="form.dossier" :maxlength="maxDossier" placeholder="背景、约定细节、相关人、边界、历史摘要……"></textarea><small>规划时优先展示前几条（默认 5 条）的档案全文；其余给摘要。完整档案随时可在 rhythm_view 里查。</small></label>
+      <label class="wide-field"><span>完成标准</span><textarea rows="3" maxlength="500" v-model="form.done_when" placeholder="怎样算完成/验收标准；建议填写。"></textarea></label>
+      <label class="wide-field"><span>材料</span><textarea rows="3" maxlength="2000" v-model="form.materials" placeholder="文件路径、工具名、会话 ID、链接或草稿位置；只写确定的。"></textarea></label>
+      <label class="wide-field"><span>边界</span><textarea rows="2" maxlength="1000" v-model="form.constraints" placeholder="这次不准备做的；只写会改变行为的。"></textarea></label>
       <label><span>下一步</span><input v-model="form.next_step" :maxlength="maxNextStep" placeholder="一句话，例如：修线稿"></label>
       <label><span>截止</span><input v-model="form.due_at" maxlength="19" placeholder="YYYY-MM-DD 或 YYYY-MM-DD HH:MM:SS"></label>
       <label><span>优先级</span><select v-model.number="form.priority"><option :value="0">0 · 低</option><option :value="1">1 · 普通</option><option :value="2">2 · 重要</option><option :value="3">3 · 很急</option></select></label>
@@ -572,6 +593,9 @@ export const TemplateEditor = {
             <label><span>互动方式</span><select v-model="item.interaction"><option value="auto">自由决定</option><option value="must_message">需要发言</option><option value="silent">安静经历</option></select></label>
             <label><span>目标会话</span><select v-model="item.target"><option value="">执行池自动选择</option><option v-if="item.target && !$root.data.sessions.some(s => s.sid === item.target)" :value="item.target">{{ $root.sessionName(item.target) || '未加载的会话' }} · {{ item.target }}（当前）</option><option v-for="session in $root.data.sessions" :value="session.sid">{{ session.title }} · {{ session.sid }}{{ session.online === false ? ' · 离线' : '' }}</option></select></label>
             <label class="wide"><span>执行提示</span><textarea rows="2" v-model="item.instruction" placeholder="小项执行时真正要做什么。"></textarea></label>
+            <label class="wide"><span>完成标准</span><textarea rows="1" maxlength="500" v-model="item.done_when" placeholder="怎样算做完；建议填写。"></textarea></label>
+            <label class="wide"><span>材料</span><textarea rows="1" maxlength="2000" v-model="item.materials" placeholder="文件路径、工具名、会话 ID、链接或草稿位置。"></textarea></label>
+            <label class="wide"><span>边界</span><textarea rows="1" maxlength="1000" v-model="item.constraints" placeholder="这次不准备做的；只写会改变行为的。"></textarea></label>
           </div>
           <div class="template-item-actions"><button class="text-button muted" @click="removeItem(block, itemIndex)">删除小项</button></div>
         </div>
@@ -678,7 +702,7 @@ export const SettingsView = {
         <div class="settings-subsection">
           <h3>执行与聊天</h3>
           <div class="form-grid">
-            <label><span>执行时档案摘要字数</span><small>只给关联小项的那条；默认 300。</small><input type="number" min="50" max="2000" step="50" v-model.number="$root.draft.threads.execution_excerpt_chars"></label>
+            <label><span>执行时档案摘要字数</span><small>只给关联小项的那条；默认 800。</small><input type="number" min="50" max="2000" step="50" v-model.number="$root.draft.threads.execution_excerpt_chars"></label>
             <label><span>执行时打卡条数</span><small>默认 2 条。</small><input type="number" min="0" max="10" v-model.number="$root.draft.threads.execution_logs"></label>
             <label><span>聊天展示条数</span><small>普通聊天 top N；默认 5。</small><input type="number" min="1" max="8" v-model.number="$root.draft.threads.chat_limit"></label>
             <label><span>聊天块字符上限</span><small>默认 600；超出时减少条目。</small><input type="number" min="100" max="2000" step="50" v-model.number="$root.draft.threads.chat_chars"></label>
@@ -833,6 +857,9 @@ export const ItemEditor = {
       <label class="wide"><span>标题</span><input v-model="form.title" autofocus></label>
       <label class="wide"><span>为什么安排</span><textarea rows="2" v-model="form.intent"></textarea></label>
       <label class="wide"><span>执行指令</span><textarea rows="4" v-model="form.instruction"></textarea></label>
+      <label class="wide"><span>完成标准</span><textarea rows="2" maxlength="500" v-model="form.done_when" placeholder="怎样算做完；建议填写。"></textarea></label>
+      <label class="wide"><span>材料</span><textarea rows="2" maxlength="2000" v-model="form.materials" placeholder="文件路径、工具名、会话 ID、链接或草稿位置；只写确定的。"></textarea></label>
+      <label class="wide"><span>边界</span><textarea rows="2" maxlength="1000" v-model="form.constraints" placeholder="这次不准备做的；只写会改变行为的。"></textarea></label>
       <label><span>时间模式</span><select v-model="schedule.type"><option value="exact">精确时间</option><option value="window">随机时间窗</option></select></label>
       <label><span>互动方式</span><select v-model="form.interaction"><option value="auto">自由决定</option><option value="must_message">需要发言</option><option value="silent">安静经历</option></select></label>
       <label v-if="schedule.type === 'exact'"><span>执行时间（可精确到秒）</span><input type="time" step="1" v-model="schedule.at"></label>

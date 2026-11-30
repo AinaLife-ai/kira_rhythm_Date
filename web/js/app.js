@@ -1,13 +1,13 @@
-import { get, post, put, patch, upload, socket, ready } from './api.js?v=1.3.8'
-import { state, loadBootstrap, loadPlan, saveConfig, notify, fmt } from './store.js?v=1.3.8'
-import { UiIcon, TodayView, CalendarView, ChangesView, ThreadsView, TemplatesView, SettingsView, ItemEditor, DayStateEditor, DayTypeEditor, TemplateEditor, ThreadEditor, ThreadTouch, PlanBrief } from './views.js?v=1.3.8'
-import { planTemplates, themeTemplates } from './templates.js?v=1.3.8'
-import { PetCompanion } from './pet.js?v=1.3.8'
+import { get, post, put, patch, upload, socket, ready } from './api.js?v=1.3.9'
+import { state, loadBootstrap, loadPlan, saveConfig, notify, fmt } from './store.js?v=1.3.9'
+import { UiIcon, TodayView, CalendarView, ChangesView, ThreadsView, TemplatesView, SettingsView, ItemEditor, DayStateEditor, DayTypeEditor, TemplateEditor, ThreadEditor, ThreadTouch, PlanBrief } from './views.js?v=1.3.9'
+import { planTemplates, themeTemplates } from './templates.js?v=1.3.9'
+import { PetCompanion } from './pet.js?v=1.3.9'
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 const typeOfSeconds = (value) => !Number.isInteger(value)
 const MIN_REFRESH_SPIN_MS = 420
-const ASSET_VERSION = '1.3.8'
+const ASSET_VERSION = '1.3.9'
 const assetBase = window.PluginPageContext?.assetBase || '/static/plugin/kira_rhythm_Date/assets'
 const dateShift = (date, days) => {
   const value = new Date(`${date}T12:00:00Z`)
@@ -576,6 +576,7 @@ const app = Vue.createApp({
         const payload = {
           kind: form.kind, title: form.title, dossier: form.dossier, status: form.status,
           priority: Number(form.priority), next_step: form.next_step, due_at: form.due_at,
+          done_when: form.done_when, materials: form.materials, constraints: form.constraints,
           note: form.note,
         }
         if (form.id) await patch(`/threads/${encodeURIComponent(form.id)}?persona=${encodeURIComponent(state.selectedPersona)}`, payload)
@@ -1445,7 +1446,7 @@ const app = Vue.createApp({
 })
 
 // Keep the delete helper out of the component's public API surface.
-import { del as requestDelete } from './api.js?v=1.3.8'
+import { del as requestDelete } from './api.js?v=1.3.9'
 
 app.component('UiIcon', UiIcon)
 app.config.errorHandler = (err, vm, info) => { window.__krdVueError = String(err?.stack || err) + '\n' + info + '\nvm=' + (vm?.$options?.name || vm?.$?.type?.__name || vm?.$?.type?.name || 'unknown'); console.error(err, info, vm) }

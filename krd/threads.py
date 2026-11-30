@@ -88,7 +88,7 @@ class ThreadService:
             "excerpt_chars": int(threads.get("excerpt_chars", 300)),
             "logs_in_planning": int(threads.get("logs_in_planning", 3)),
             "chat_limit": int(threads.get("chat_limit", 5)),
-            "execution_excerpt_chars": int(threads.get("execution_excerpt_chars", 300)),
+            "execution_excerpt_chars": int(threads.get("execution_excerpt_chars", 800)),
             "execution_logs": int(threads.get("execution_logs", 2)),
         }
 
@@ -122,10 +122,13 @@ class ThreadService:
                 log_limit: int = 0, log_chars: int | None = None) -> dict[str, Any]:
         limits = self._limits(config)
         dossier = str(row.get("dossier") or "")
+        dossier_truncated = False
         if dossier_mode == "excerpt":
+            original = dossier
             dossier = dossier[: excerpt_chars or limits["excerpt_chars"]]
-            if len(str(row.get("dossier") or "")) > len(dossier):
+            if len(original) > len(dossier):
                 dossier += "…"
+                dossier_truncated = True
         elif dossier_mode == "none":
             dossier = ""
         result = {
@@ -138,6 +141,9 @@ class ThreadService:
             "next_step": row.get("next_step", ""),
             "due_at": str(row.get("due_at") or ""),
             "dossier": dossier,
+            "done_when": row.get("done_when", "") or "",
+            "materials": row.get("materials", "") or "",
+            "constraints": row.get("constraints", "") or "",
             "last_touched": row.get("last_touched", 0),
             "created_at": row.get("created_at", 0),
             "updated_at": row.get("updated_at", 0),
@@ -146,6 +152,8 @@ class ThreadService:
             "last_note": row.get("last_note", "") or "",
             "log_count": int(row.get("log_count", 0) or 0),
         }
+        if dossier_truncated:
+            result["dossier_truncated"] = True
         result.update(self._due_info(str(row.get("due_at") or ""), config))
         if log_limit:
             result["logs"] = [
@@ -154,6 +162,42 @@ class ThreadService:
                 for log in row.get("logs", [])[:log_limit]
             ]
         return result
+
+    @staticmethod
+    def brief_warnings(row: dict[str, Any]) -> list[dict[str, Any]]:
+        if str(row.get("status", "open")) not in {"open", "paused"}:
+            return []
+        kind = str(row.get("kind", ""))
+        missing = []
+        if kind in {"goal", "promise", "project", "open_loop"} and not str(row.get("done_when") or "").strip():
+            missing.append("done_when")
+        if kind in {"project", "promise"} and not str(row.get("materials") or "").strip():
+            missing.append("materials")
+        if not missing:
+            return []
+        return [{"code": "thread_brief_missing", "thread_id": row.get("id", ""),
+                 "kind": kind, "missing": missing}]
+
+    async def linked_payload(self, persona_id: str, identifiers: list[str], *,
+                             config: dict[str, Any] | None = None, limit: int = 3) -> list[dict[str, Any]]:
+        """Compact task threads referenced by the plan, outside the top-N response set."""
+        ids = [str(item) for item in dict.fromkeys(identifiers) if str(item)]
+        if not ids:
+            return []
+        config = config or await self.store.get_config(persona_id)
+        placeholders = ",".join("?" for _ in ids)
+        rows = await self.store.all(
+            f"SELECT * FROM threads WHERE persona_id=? AND status='open' AND id IN ({placeholders})",
+            (persona_id, *ids))
+        by_id = {row["id"]: row for row in rows}
+        selected = [by_id[identifier] for identifier in ids if identifier in by_id][:max(1, min(10, limit))]
+        if not selected:
+            return []
+        logs = await self._logs([row["id"] for row in selected], 1)
+        for row in selected:
+            row["last_note"] = (logs.get(row["id"]) or [{}])[0].get("note", "")
+        return [self._public(row, config, dossier_mode="excerpt", excerpt_chars=300)
+                for row in selected]
 
     async def _row(self, persona_id: str, identifier: str, *, include_deleted: bool = False) -> dict[str, Any] | None:
         where = "id=? AND persona_id=?"
@@ -239,6 +283,9 @@ class ThreadService:
         if not title:
             raise KRDError("thread_title_required", "Thread title is required")
         dossier = str(payload.get("dossier", "") or "")[: limits["dossier_chars"]]
+        done_when = str(payload.get("done_when", "") or "").strip()[:500]
+        materials = str(payload.get("materials", "") or "").strip()[:2000]
+        constraints = str(payload.get("constraints", "") or "").strip()[:1000]
         next_step = _one_line(payload.get("next_step", ""), limits["next_step_chars"])
         due_at = self._parse_due(payload.get("due_at", ""))
         try:
@@ -253,11 +300,12 @@ class ThreadService:
         identifier = new_id("thr")
         timestamp = now()
         await self.store.execute(
-            "INSERT INTO threads(id,persona_id,kind,title,dossier,status,priority,next_step,due_at,"
-            "last_touched,created_at,updated_at,source,created_by,updated_by) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (identifier, persona_id, kind, title, dossier, status, priority, next_step, due_at,
-             timestamp, timestamp, timestamp, str(payload.get("source", actor))[:40], actor, actor))
+            "INSERT INTO threads(id,persona_id,kind,title,dossier,done_when,materials,constraints,status,"
+            "priority,next_step,due_at,last_touched,created_at,updated_at,source,created_by,updated_by) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (identifier, persona_id, kind, title, dossier, done_when, materials, constraints, status,
+             priority, next_step, due_at, timestamp, timestamp, timestamp,
+             str(payload.get("source", actor))[:40], actor, actor))
         row = await self._row(persona_id, identifier)
         if row is None:
             raise KRDError("thread_not_found", "Thread was removed concurrently")
@@ -273,7 +321,8 @@ class ThreadService:
             raise KRDError("thread_not_found", "Thread not found")
         changes: dict[str, Any] = {}
         for key, value in (patch or {}).items():
-            if key in {"kind", "title", "dossier", "status", "priority", "next_step", "due_at"}:
+            if key in {"kind", "title", "dossier", "done_when", "materials", "constraints",
+                       "status", "priority", "next_step", "due_at"}:
                 changes[key] = value
         if not changes:
             return self._public(row, config, dossier_mode="full")
@@ -285,6 +334,9 @@ class ThreadService:
                 raise KRDError("thread_title_required", "Thread title is required")
         if "dossier" in changes:
             changes["dossier"] = str(changes["dossier"] or "")[: limits["dossier_chars"]]
+        for key, limit in (("done_when", 500), ("materials", 2000), ("constraints", 1000)):
+            if key in changes:
+                changes[key] = str(changes[key] or "").strip()[:limit]
         if "next_step" in changes:
             changes["next_step"] = _one_line(changes["next_step"], limits["next_step_chars"])
         if "due_at" in changes:

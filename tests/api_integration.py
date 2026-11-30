@@ -81,6 +81,7 @@ def run(framework: Path, plugin_root: Path):
             tomorrow = (datetime.now().date() + timedelta(days=1)).isoformat()
             payload = {"date": tomorrow, "expected_revision": 0, "blocks": [{"title": "组", "items": [{
                 "title": "API 小项", "schedule": {"type": "exact", "at": "09:00"}, "target": "qq:dm:10001",
+                "done_when": "完成标准", "materials": "材料路径", "constraints": "边界",
             }]}]}
             saved = await client.post(f"{base}/plans", json=payload)
             assert saved.status_code == 200, saved.text
@@ -88,7 +89,11 @@ def run(framework: Path, plugin_root: Path):
             assert result["plan"]["revision_actor"] == "user"
             assert result["plan"]["revision_reason"] == "WebUI edit"
             assert result["plan"]["planning_reason"] == ""
-            item_id = result["plan"]["blocks"][0]["items"][0]["id"]
+            saved_item = result["plan"]["blocks"][0]["items"][0]
+            assert saved_item["done_when"] == "完成标准"
+            assert saved_item["materials"] == "材料路径"
+            assert saved_item["constraints"] == "边界"
+            item_id = saved_item["id"]
             patched = await client.patch(f"{base}/items/{item_id}", json={"title": "API 小项改名"})
             assert patched.status_code == 200, patched.text
             assert patched.json()["plan"]["revision_actor"] == "user"
