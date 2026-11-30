@@ -165,3 +165,19 @@ async def test_rhythm_plan_and_append_item_accept_brief_fields(runtime):
     assert third["done_when"] == "交付 C"
     assert third["materials"] == "路径 C"
     assert third["constraints"] == "边界 C"
+
+@pytest.mark.asyncio
+async def test_blank_brief_fields_normalize_to_empty(runtime):
+    result = await runtime.plans.apply_plan("persona-a", {
+        "date": day(2), "title": "空简报", "items": [{
+            "title": "空字段", "at": "09:00", "target": "qq:dm:10001",
+            "done_when": "   ", "materials": "\n", "constraints": " ",
+        }],
+    }, actor="user", expected_revision=0)
+    item = result["plan"]["blocks"][0]["items"][0]
+    assert item["done_when"] == item["materials"] == item["constraints"] == ""
+    thread = await runtime.threads.add("persona-a", {
+        "kind": "project", "title": "空目标", "dossier": "",
+        "done_when": " ", "materials": "\n", "constraints": "  ", "next_step": "",
+    })
+    assert thread["done_when"] == thread["materials"] == thread["constraints"] == ""

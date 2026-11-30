@@ -283,9 +283,9 @@ class ThreadService:
         if not title:
             raise KRDError("thread_title_required", "Thread title is required")
         dossier = str(payload.get("dossier", "") or "")[: limits["dossier_chars"]]
-        done_when = str(payload.get("done_when", "") or "")[:500]
-        materials = str(payload.get("materials", "") or "")[:2000]
-        constraints = str(payload.get("constraints", "") or "")[:1000]
+        done_when = str(payload.get("done_when", "") or "").strip()[:500]
+        materials = str(payload.get("materials", "") or "").strip()[:2000]
+        constraints = str(payload.get("constraints", "") or "").strip()[:1000]
         next_step = _one_line(payload.get("next_step", ""), limits["next_step_chars"])
         due_at = self._parse_due(payload.get("due_at", ""))
         try:
@@ -336,7 +336,7 @@ class ThreadService:
             changes["dossier"] = str(changes["dossier"] or "")[: limits["dossier_chars"]]
         for key, limit in (("done_when", 500), ("materials", 2000), ("constraints", 1000)):
             if key in changes:
-                changes[key] = str(changes[key] or "")[:limit]
+                changes[key] = str(changes[key] or "").strip()[:limit]
         if "next_step" in changes:
             changes["next_step"] = _one_line(changes["next_step"], limits["next_step_chars"])
         if "due_at" in changes:

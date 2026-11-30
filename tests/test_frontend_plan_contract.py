@@ -188,3 +188,5 @@ def test_task_brief_fields_and_prompt_contract():
     assert '"execution_excerpt_chars": 800' in config
     assert "完成标准" in views and "材料" in views and "边界" in views
     assert "done_when 完成/验收标准" in config
+    assert "(item.done_when || '').trim()" in views
+    assert "(thread.done_when || '').trim()" in views
