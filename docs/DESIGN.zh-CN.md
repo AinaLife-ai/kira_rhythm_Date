@@ -99,7 +99,7 @@
 - **Block**：同主题或同阶段的组，例如“晨起”“午后创作”“睡前”。组是展示和上下文边界，不是一个巨型不可分任务。
 - **Item**：最小可调度小项，有唯一时间锚、执行目标、意图、状态和执行记录。
 - **Run**：小项一次实际唤醒/执行尝试。修改计划不会产生新 Item；重复随机序列则展开为多个 Item，并以 `series_id` 关联。
-- **Experience**：可选的私有体验记录，如一场梦、一次阅读感受。默认只在插件内按人格和日期保存，不自动成为长期记忆。
+- **Experience**：可选的私有体验记录，如一场梦、一次阅读感受。完整内容只在插件内按人格和日期保存，不自动成为长期记忆；普通聊天只按配置显示与小项关联的摘要，未关联体验在 DayState 显示最新一条。
 
 这种展开保证每个小项都有独立触发记录，也确保序列展开后的数量仍受每日上下限和必需时段配额约束。
 
@@ -242,7 +242,7 @@ bot 可新增、删除、移动、改时间窗、改概率、改目标、改意�
 
 不再默认提供 `rhythm_complete`，也不要求 bot 为了“完成”再经过一轮工具结果。每次定时/全项触发后的规划机会，以及每次 `rhythm_update` 的返回，都提供当前组、最近 diff、下一项和剩余预算。bot 想修改就修改，不想修改可直接结束。
 
-私有体验不是完成义务。梦、读后感等内容确有需要时，通过 `rhythm_update` 的 `record_experience/day_state` 操作保存，供后续小项或 `rhythm_view` 按需读取；普通小项不产生额外 LLM 轮。
+私有体验不是完成义务。梦、读后感等内容确有需要时，通过 `rhythm_update` 的 `record_experience/day_state` 操作保存，供后续小项、review 或 `rhythm_view` 按需读取；执行小项写入时自动归到当前 Item 和计划日期，普通小项不产生额外 LLM 轮。
 
 ### 6.4 已触发、静默与失败
 
@@ -368,6 +368,8 @@ UI 使用结构化 before/after，可查看单字段、整组或整日差异。�
 - 无参数时：运行中返回当前组；普通聊天中返回今天日型、DayState、下一项和今日概览。
 - 历史与范围查询必须分页，响应带 `next_cursor/truncated`。
 - diff 为字段级结构，不要求模型比较两张巨型文本表。
+- `today/current/day` 带体验摘要（最多 5 条、80 字）；`scope=experiences` 才返回全文，`item_id` 支持短 ID。
+- 普通聊天默认不塞 experience 全文：Agenda 只贴与小项关联的摘要，未关联体验在 DayState 显示最新一条；详细内容按需读取。
 - 私有体验默认只取与当前/相关小项有关的记录，跨日需明确请求。
 - 永不返回天气密钥、内部模型 UUID 或无关会话正文。
 
@@ -387,7 +389,7 @@ UI 使用结构化 before/after，可查看单字段、整组或整日差异。�
 |---|---|
 | `plans` | `id/date/persona_id/day_type_id/state/revision/title/overview/planned_appearance/planned_mood/planning_run_id/created_by/timestamps` |
 | `day_states` | 每人格每日当前服装、心情、地点、活动、总体思路、来源和 revision；与 Plan 的预计值分离 |
-| `experiences` | 可选私有体验：`persona_id/date/item_id/kind/content/created_at/retention`，默认不进入长期记忆 |
+| `experiences` | 可选私有体验：`persona_id/date/item_id/kind/content/created_at`，按全局 `retention_days` 清理，默认不进入长期记忆 |
 | `blocks` | `id/plan_id/title/position/color/cover_asset_id/meta_json` |
 | `items` | 当前小项：所属、标题、意图、指令、时间模式、UTC 执行点、原墙钟/窗口、概率、目标、互动策略、状态、revision、原因 |
 | `plan_revisions` | `plan_id/revision/snapshot_json/diff_json/actor/reason/created_at`，支持恢复和审计 |
@@ -499,7 +501,7 @@ Run 状态建议：`prepared → queued → running → responded/finalized`，�
 
 因此本插件默认 `notice`：MessageChain 以 **`[生活节律｜系统触发]`** 开头，短标记按框架默认 `persist=True` 保存。纯日程批次因此不会出现空 user，混合批次中也能清楚区分系统唤醒和真实用户消息。它是新追加的来源记录，不重写旧历史，不破坏已有缓存前缀。
 
-完整规划/执行指令、日型、DayState、天气、当前组、历史、diff、预算和运行提示词仍全部由 `on.llm_request` 以 `persist=False` 注入；私有体验只在插件 DB 保存。这些动态内容一律不进入会话历史，与主动唤醒的恢复摘要处理一致。静态工具规则与 QQ增强一样放 `tools` system 区。
+完整规划/执行指令、日型、DayState、天气、当前组、历史、diff、预算和运行提示词仍全部由 `on.llm_request` 以 `persist=False` 注入；私有体验的完整内容只在插件 DB 保存，注入的只是 Agenda/DayState/review/view 的裁剪摘要。这些动态内容一律不进入会话历史，与主动唤醒的恢复摘要处理一致。静态工具规则与 QQ增强一样放 `tools` system 区。
 
 可选模式：
 
@@ -750,7 +752,7 @@ Plan 的 `overview/planned_appearance/planned_mood` 是**预计**；DayState 是
 - 若当前值与预计值不同，优先当前值，并可附一条简短变化原因；没有当前值才显示“未设定”，不沿用昨天服装。
 - `current_activity` 可由当前触发的 Item 确定；服装、心情和总体思路只能由 bot 明确 `day_state` 操作或用户编辑改变，系统不逐句猜测。
 - 提示语义是“这是当前的自我叙事事实；若生活已变化，应先更新再回答”，不是“无论上下文如何都不得改变”。
-- 详细总体描述和经历通过 `rhythm_view(today/experiences)` 按需查看，普通聊天不重复塞整张 Plan。
+- 详细总体描述和经历全文通过 `rhythm_view(today/experiences)` 按需查看；普通聊天只带与小项关联的体验摘要（未关联的进 DayState），不重复塞整张 Plan。
 
 每次小项还知道：属于哪个人格/日型/Plan revision、最初意图、之后 diff、本组已触发与未触发项，以及为什么此刻唤醒。历史 `instruction` 只是数据，只有当前 Run 的指令是本次行动依据。
 

@@ -555,7 +555,7 @@ class ContextBuilder:
             context = {"status": "plan_missing", "recent_changes": self._compact_changes(recent_changes),
                        "recent_experiences": await self.experience_digest(persona_id, target_date),
                        "instruction": "仅在确有必要时创建计划；不要因为一次检查而无条件新建。"}
-            return "[KRD review context · request only]\n" + self._bounded(context, 1200)
+            return "[KRD review context · request only]\n" + self._fit_payload(context, 1200)
         base_config = await self.store.get_config(persona_id)
         matches = await self._active_day_types(persona_id, target_date)
         effective = await self.plans.effective_config(persona_id, matches[0]["id"] if matches else "")
@@ -1126,6 +1126,8 @@ class ContextBuilder:
             "truncated": True,
             "note": "上下文超出预算；请用 rhythm_view 查看完整计划、目标或历史。",
         }
+        if "status" in payload:
+            minimal["status"] = payload["status"]
         # Keep the context the model needs to act or review coherently. The
         # budget is soft at this last resort: losing current_plan/next_item/
         # constraints would make an otherwise valid turn blind, so these

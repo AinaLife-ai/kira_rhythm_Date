@@ -139,6 +139,17 @@ async def test_review_prompt_includes_recent_experiences(runtime):
 
 
 @pytest.mark.asyncio
+async def test_review_without_plan_keeps_valid_json(runtime):
+    target = today()
+    await runtime.plans.record_experience("persona-a", target, "没有计划时的体验。", kind="note")
+    prompt = await runtime.context_builder.review_prompt({
+        "persona_id": "persona-a", "kind": "review", "date": target, "run_id": "review_missing"})
+    payload = json.loads(prompt.split("\n", 1)[1])
+    assert payload["status"] == "plan_missing"
+    assert payload["recent_experiences"][0]["summary"] == "没有计划时的体验。"
+
+
+@pytest.mark.asyncio
 async def test_review_budget_trims_experiences_without_breaking_json(runtime):
     plan, _ = await make_plan(runtime, experiences=[
         (0, "dream", f"第{index}个很长的梦" + "很长的内容" * 30) for index in range(5)
