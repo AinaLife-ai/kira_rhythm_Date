@@ -3,7 +3,10 @@
 ## 1.4.0 · 2026-12-01
 ### 修复 / 优化
 - `thread_response` 明确使用 `thread_id + response + note`，同时兼容 `decision`/`reason` 别名；字段错误文案直接指出期望字段，避免模型连续试错。
-- 目标卡片新增只读「上次规划」回应（`latest_response`），独立于 `thread_touch` 打卡，不再混入执行上下文。
+- 目标卡片新增只读「上次规划」回应（`latest_response`），独立于 `thread_touch` 打卡，不再混入执行上下文；卡片同时显示最近一次实际打卡。
+- `thread_touch` / `thread_close` / `record_experience` 明确 note/status/content 字段，兼容 `reason`/`content`/`note` 等常见别名；`day_state` 兼容短字段名并拒绝空操作。
+- 小项 `session` 别名在计划、更新和追加路径统一映射到 `target`。
+- 新增前端「最近体验 / 梦」面板：按日期查看、新增、编辑、删除体验；运行记录显示派发错误原因。
 - 规划提示词补充：`thread_response` 的 note 只作本次规划依据，实际进度/next_step 变化用 `thread_touch`/`thread_update` 更新目标。
 - 前端静态资源缓存键升至 `v=1.4.0`。
 

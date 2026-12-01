@@ -178,6 +178,24 @@ class ApiMixin:
         persona_id = await self._persona(persona)
         return await self._call(self.runtime.plans.experiences, persona_id, date or None, item_id, limit)
 
+    @register.api(method="PUT", path="/v1/experiences/{experience_id}")
+    async def api_update_experience(self, experience_id: str, payload: dict, persona: str = ""):
+        persona_id = await self._persona(persona)
+        async def update():
+            result = await self.runtime.plans.update_experience(persona_id, experience_id, payload)
+            await self._notify("data_changed", persona_id, source="experience")
+            return result
+        return await self._call(update)
+
+    @register.api(method="DELETE", path="/v1/experiences/{experience_id}")
+    async def api_delete_experience(self, experience_id: str, persona: str = ""):
+        persona_id = await self._persona(persona)
+        async def remove():
+            result = await self.runtime.plans.delete_experience(persona_id, experience_id)
+            await self._notify("data_changed", persona_id, source="experience")
+            return result
+        return await self._call(remove)
+
     @register.api(method="POST", path="/v1/experiences")
     async def api_add_experience(self, payload: dict, persona: str = ""):
         persona_id = await self._persona(persona)

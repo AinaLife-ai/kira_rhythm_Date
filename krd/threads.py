@@ -414,7 +414,7 @@ class ThreadService:
         limits = self._limits(config)
         text = _one_line(note, limits["log_chars"])
         if not text:
-            raise KRDError("thread_note_required", "A short progress note is required")
+            raise KRDError("thread_note_required", "thread_touch requires note (a short progress note)")
         timestamp = now()
         fields = ["last_touched=?", "updated_at=?", "updated_by=?"]
         values: list[Any] = [timestamp, timestamp, actor]
@@ -440,13 +440,13 @@ class ThreadService:
                     actor: str = "bot", run_id: str = "") -> dict[str, Any]:
         status = str(status or "")
         if status not in {"done", "dropped"}:
-            raise KRDError("invalid_thread_status", "Closing status must be done or dropped")
+            raise KRDError("invalid_thread_status", "thread_close requires status=done or dropped")
         identifier = await self.resolve(persona_id, reference)
         config = await self.store.get_config(persona_id)
         limits = self._limits(config)
         text = _one_line(note, limits["log_chars"])
         if not text:
-            raise KRDError("thread_note_required", "A closing note is required")
+            raise KRDError("thread_note_required", "thread_close requires note (a short closing note)")
         timestamp = now()
         await self.store.execute(
             "UPDATE threads SET status=?,updated_at=?,updated_by=? WHERE id=? AND persona_id=?",

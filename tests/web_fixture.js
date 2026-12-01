@@ -42,6 +42,7 @@ const config = {
 const data = {
   ready: true, persona_id: 'aina', active_persona_id: 'aina', personas: [{ id: 'aina', name: '爱奈', active: true }, { id: 'mio', name: '美羽', active: false }],
   date: iso, calendar_today: { date: iso, lunar: { text: '二〇二六年十月初六' }, solar_term: '', solar_festivals: [], lunar_festivals: [], holiday: null, display: '初六', data_status: 'fresh' }, plan, day_state: { current_appearance: '雾蓝色针织衫', current_mood: '安静而期待', current_activity: '刚刚读完一章', current_note: '上午专注于喜欢的事，傍晚出去走一走。', revision: 2 },
+  experiences: [{ id: 'exp_demo', date: iso, item_id: 'i3', kind: 'dream', content: '梦见一条没有发出去的空间说说，醒来后还记得指尖停在发送键上的感觉。', created_at: at(23, 10) }],
   day_types: [{ id: 'weekday', name: '工作日', builtin: 1, rules: {}, config: { color: '#7c8cf8' } }, { id: 'weekend', name: '周末', builtin: 1, rules: {}, config: { color: '#ad7cf8' } }, { id: 'dream_day', name: '做梦的日子', builtin: 0, rules: {}, config: { color: '#77d6b3' } }],
   config, config_revision: 3, global_revision: 3,
   prompt_defaults: { planning_prompt: config.planning_prompt, execution_prompt: config.execution_prompt, planning_review_prompt: config.planning_review.prompt },
@@ -133,6 +134,28 @@ window.fetch = async (url, options = {}) => {
   if (path.includes('/day-state/') && options.method === 'POST') {
     data.day_state = { ...data.day_state, ...JSON.parse(options.body), revision: data.day_state.revision + 1 }
     return response(data.day_state)
+  }
+  if (path.includes('/experiences')) {
+    const method = (options.method || 'GET').toUpperCase()
+    const target = new URL(path, location.origin).searchParams.get('date')
+    if (method === 'POST') {
+      const payload = JSON.parse(options.body || '{}')
+      const entry = { id: `exp_${data.experiences.length + 1}`, date: payload.date || iso, item_id: payload.item_id || '', kind: payload.kind || 'note', content: payload.content || '', created_at: Date.now() / 1000 }
+      data.experiences.unshift(entry)
+      return response(entry)
+    }
+    if (method === 'PUT') {
+      const id = path.split('/experiences/')[1].split('?')[0]
+      const entry = data.experiences.find(e => e.id === id)
+      Object.assign(entry || {}, JSON.parse(options.body || '{}'))
+      return response(entry || {})
+    }
+    if (method === 'DELETE') {
+      const id = path.split('/experiences/')[1].split('?')[0]
+      data.experiences = data.experiences.filter(e => e.id !== id)
+      return response({ id, deleted: true })
+    }
+    return response(target ? data.experiences.filter(e => e.date === target) : data.experiences)
   }
   if (path.includes('/plans?')) return response(data.plan ? [data.plan] : [])
   if (path.includes('/diff')) return response([{ revision: 4, actor: 'bot', reason: '午后想留白一段时间', created_at: at(14, 30), diff: [{ op: 'changed', title: '随意走走', changes: { scheduled_at: { from: at(18), to: at(18, 36) } } }] }])

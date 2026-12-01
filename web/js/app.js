@@ -1,6 +1,6 @@
 import { get, post, put, patch, upload, socket, ready } from './api.js?v=1.4.0'
 import { state, loadBootstrap, loadPlan, saveConfig, notify, fmt } from './store.js?v=1.4.0'
-import { UiIcon, TodayView, CalendarView, ChangesView, ThreadsView, TemplatesView, SettingsView, ItemEditor, DayStateEditor, DayTypeEditor, TemplateEditor, ThreadEditor, ThreadTouch, PlanBrief } from './views.js?v=1.4.0'
+import { UiIcon, TodayView, CalendarView, ChangesView, ThreadsView, TemplatesView, SettingsView, ItemEditor, DayStateEditor, DayTypeEditor, TemplateEditor, ThreadEditor, ThreadTouch, PlanBrief, ExperienceList, ExperienceEditor } from './views.js?v=1.4.0'
 import { planTemplates, themeTemplates } from './templates.js?v=1.4.0'
 import { PetCompanion } from './pet.js?v=1.4.0'
 
@@ -16,7 +16,7 @@ const dateShift = (date, days) => {
 }
 
 const app = Vue.createApp({
-  components: { UiIcon, TodayView, CalendarView, ChangesView, ThreadsView, TemplatesView, SettingsView, ItemEditor, DayStateEditor, DayTypeEditor, TemplateEditor, ThreadEditor, ThreadTouch, PlanBrief, PetCompanion },
+  components: { UiIcon, TodayView, CalendarView, ChangesView, ThreadsView, TemplatesView, SettingsView, ItemEditor, DayStateEditor, DayTypeEditor, TemplateEditor, ThreadEditor, ThreadTouch, PlanBrief, ExperienceList, ExperienceEditor, PetCompanion },
   data() {
     return {
       state,
@@ -196,6 +196,14 @@ const app = Vue.createApp({
     dayStateEditor: { get() { return state.dayStateEditor }, set(value) { state.dayStateEditor = value } },
     dayTypeEditor: { get() { return state.dayTypeEditor }, set(value) { state.dayTypeEditor = value } },
     runs() { return state.runs },
+    experiences() { return state.experiences },
+    experienceEditor: { get() { return state.experienceEditor }, set(value) { state.experienceEditor = value } },
+    experienceItems() {
+      const plan = state.selectedPlan || this.data.plan
+      return (plan?.blocks || []).flatMap((block) => (block.items || [])
+        .filter((item) => item.state !== 'deleted')
+        .map((item) => ({ id: item.id, title: item.title || '未命名小项' })))
+    },
     data() { return state.data || {} },
     saving() { return state.saving },
     dayTypeName() {
@@ -407,11 +415,15 @@ const app = Vue.createApp({
           state.selectedPlan = this.data.plan
           this.diffPlanId = this.data.plan?.id || ''
           await this.loadDiff()
+          await this.loadExperiences(this.data.date)
         }
         if (view === 'changes') await Promise.all([this.loadRecentPlans(), this.loadRuns(), this.loadDiff()])
         if (view === 'threads') await this.loadThreads()
         if (view === 'settings') { this.prepareSettings(); this.loadAllSessions().catch(() => {}) }
-        if (view === 'calendar') await this.loadMonth()
+        if (view === 'calendar') {
+          await this.loadMonth()
+          await this.loadExperiences(state.selectedDate)
+        }
         if (view === 'templates') await this.loadCustomTemplates()
       } catch (error) {
         if (epoch === this.viewEpoch) notify(error.message, 'error')
@@ -438,8 +450,8 @@ const app = Vue.createApp({
         state.dayTypeEditor = null
       }
       const jobs = []
-      if (state.view === 'today') jobs.push(this.loadDiff(), this.loadThreads())
-      if (state.view === 'calendar') jobs.push(this.loadMonth(), this.loadThreads())
+      if (state.view === 'today') jobs.push(this.loadDiff(), this.loadThreads(), this.loadExperiences(this.data.date))
+      if (state.view === 'calendar') jobs.push(this.loadMonth(), this.loadThreads(), this.loadExperiences(state.selectedDate))
       if (state.view === 'changes') jobs.push(this.loadRecentPlans(), this.loadRuns(), this.loadDiff())
       if (state.view === 'threads') jobs.push(this.loadThreads())
       if (state.view === 'templates') jobs.push(this.loadCustomTemplates())
@@ -472,6 +484,7 @@ const app = Vue.createApp({
         await loadPlan(date)
         this.diffPlanId = state.selectedPlan?.id || ''
         await this.loadDiff()
+        await this.loadExperiences(date)
       } catch (error) { notify(error.message, 'error') }
     },
     async shiftMonth(delta) {
@@ -698,8 +711,12 @@ const app = Vue.createApp({
       return String(found.session_title || found.title || found.name || '').trim()
     },
     itemTitle(id) {
-      const item = (this.data.plan?.blocks || []).flatMap((block) => block.items || []).find((entry) => entry.id === id)
-      return item?.title || '已移除的小项'
+      const plans = [this.data.plan, state.selectedPlan].filter(Boolean)
+      for (const plan of plans) {
+        const item = (plan.blocks || []).flatMap((block) => block.items || []).find((entry) => entry.id === id)
+        if (item) return item.title
+      }
+      return '已移除的小项'
     },
     diffSummary(diff) {
       return (diff || []).slice(0, 3).map((entry) => `${entry.op === 'added' ? '新增' : entry.op === 'removed' ? '移除' : '调整'}「${entry.title}」`).join('；') || '保持原计划'
@@ -1404,6 +1421,55 @@ const app = Vue.createApp({
         notify(`导入完成：${result.imported_plans} 个新计划`)
         await this.refresh()
       } catch (error) { notify(error.message, 'error') } finally { event.target.value = '' }
+    },
+    async loadExperiences(date = state.selectedDate || this.data.date) {
+      const persona = state.selectedPersona
+      const target = date || this.data.date
+      try {
+        const rows = await get(`/experiences?date=${encodeURIComponent(target)}&limit=30&persona=${encodeURIComponent(persona)}`)
+        if (persona === state.selectedPersona && target === (state.selectedDate || this.data.date)) {
+          state.experiences = Array.isArray(rows) ? rows : []
+        }
+      } catch (_) { /* experience panel is non-critical */ }
+    },
+    newExperience(date) {
+      state.experienceEditor = { experience: null, date: date || state.selectedDate || this.data.date }
+    },
+    editExperience(entry) {
+      state.experienceEditor = { experience: entry, date: entry.date }
+    },
+    closeExperienceEditor() {
+      state.experienceEditor = null
+    },
+    async saveExperience(form) {
+      try {
+        const persona = state.selectedPersona
+        const payload = { date: form.date, kind: form.kind || 'note', content: form.content, item_id: form.item_id || '' }
+        if (form.id) {
+          await put(`/experiences/${encodeURIComponent(form.id)}?persona=${encodeURIComponent(persona)}`, payload)
+        } else {
+          await post(`/experiences?persona=${encodeURIComponent(persona)}`, payload)
+        }
+        state.experienceEditor = null
+        await this.loadExperiences()
+        notify('体验已保存')
+      } catch (error) { notify(error.message, 'error') }
+    },
+    async deleteExperience(entry) {
+      if (!await this.askConfirm({
+        title: '删除体验',
+        message: `删除「${entry.content.slice(0, 24)}${entry.content.length > 24 ? '…' : ''}」？`,
+        confirmText: '删除',
+        danger: true,
+      })) return
+      try {
+        await requestDelete(`/experiences/${encodeURIComponent(entry.id)}?persona=${encodeURIComponent(state.selectedPersona)}`)
+        await this.loadExperiences()
+        notify('体验已删除')
+      } catch (error) { notify(error.message, 'error') }
+    },
+    experienceKindLabel(value) {
+      return ({ note: '笔记', dream: '梦', deviation: '偏离', reading: '阅读', thought: '思绪' })[value] || value || '体验'
     },
     async loadDiagnostics() { this.diagnostics = await get('/diagnostics') },
   },

@@ -15,6 +15,8 @@ export const state = Vue.reactive({
   threadEditor: null,
   threadTouch: null,
   threads: [],
+  experiences: [],
+  experienceEditor: null,
   dayStateEditor: false,
   dayTypeEditor: null,
   templateEditor: null,

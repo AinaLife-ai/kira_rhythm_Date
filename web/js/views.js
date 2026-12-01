@@ -158,8 +158,51 @@ export const Timeline = {
   </div>`,
 }
 
+export const ExperienceList = {
+  props: ['entries', 'date'],
+  template: `
+  <section class="experience-section">
+    <div class="section-heading">
+      <div><span class="eyebrow">EXPERIENCE / 私人体感</span><h2>最近体验 / 梦</h2></div>
+      <div class="console-actions"><span class="console-count">{{ entries.length }} ENTRIES</span><button class="soft-button" @click="$root.newExperience(date)"><ui-icon name="plus" :size="14" /> 记录体验</button></div>
+    </div>
+    <p class="field-hint">记录执行时的梦、阅读感受或实际偏离；这里只查看和编辑，不进入普通聊天上下文。</p>
+    <div v-if="!entries.length" class="empty-inline">这一天还没有体验记录，可以手动补一条。</div>
+    <div v-else class="experience-list">
+      <article v-for="entry in entries" :key="entry.id" class="experience-item">
+        <header>
+          <span class="experience-kind">{{ $root.experienceKindLabel(entry.kind) }}</span>
+          <time>{{ $root.fmt.date(entry.created_at) }}</time>
+          <span v-if="entry.item_id" class="experience-source">来自小项 · {{ $root.itemTitle(entry.item_id) }}</span>
+          <span class="experience-actions"><button class="text-button muted" @click="$root.editExperience(entry)">编辑</button><button class="text-button danger" @click="$root.deleteExperience(entry)">删除</button></span>
+        </header>
+        <p>{{ entry.content }}</p>
+      </article>
+    </div>
+  </section>`,
+}
+
+export const ExperienceEditor = {
+  props: ['editor'],
+  data() {
+    const source = this.editor.experience || { date: this.editor.date, kind: 'note', content: '', item_id: '' }
+    return { form: JSON.parse(JSON.stringify(source)) }
+  },
+  template: `
+  <div class="modal-backdrop" @click.self="$root.closeExperienceEditor()"><div class="modal-card">
+    <div class="modal-heading"><div><span class="eyebrow">EXPERIENCE / 私人体感</span><h2>{{ form.id ? '编辑体验' : '记录体验' }}</h2></div><button class="icon-button" @click="$root.closeExperienceEditor"><ui-icon name="close" :size="16" /></button></div>
+    <div class="form-grid">
+      <label><span>日期</span><input type="date" v-model="form.date"></label>
+      <label><span>类型</span><input v-model="form.kind" placeholder="note / dream / deviation / reading"></label>
+      <label class="wide"><span>关联小项（可留空）</span><select v-model="form.item_id"><option value="">不关联小项</option><option v-for="item in $root.experienceItems" :value="item.id">{{ item.title }}</option><option v-if="form.item_id && !$root.experienceItems.some(i => i.id === form.item_id)" :value="form.item_id">{{ $root.itemTitle(form.item_id) }}（当前）</option></select></label>
+      <label class="wide"><span>内容</span><textarea rows="8" maxlength="8000" v-model="form.content" placeholder="梦、阅读感受、实际发生的事……"></textarea></label>
+    </div>
+    <div class="modal-actions"><button class="soft-button" @click="$root.closeExperienceEditor">取消</button><button class="primary" @click="$root.saveExperience(form)">保存体验</button></div>
+  </div></div>`,
+}
+
 export const TodayView = {
-  components: { Timeline, PlanBrief },
+  components: { Timeline, PlanBrief, ExperienceList },
   computed: {
     nextTargetName() { return this.$root.sessionName(this.$root.nextItem?.target) },
   },
@@ -242,6 +285,8 @@ export const TodayView = {
       <timeline :plan="$root.data.plan" :server-time="$root.data.server_time" @edit="$root.openItem($event)" @run="$root.runItem($event)" @skip="$root.skipItem($event)" @delete="$root.deleteItem($event)" @delete-block="$root.deleteBlock($event)" />
     </section>
 
+    <experience-list :entries="$root.experiences" :date="$root.data.date" />
+
     <aside class="life-signal">
       <section class="signal-card identity-card">
         <div class="signal-heading"><span>STATE / 当前切片</span><ui-icon name="heart" :size="14" /></div>
@@ -270,7 +315,7 @@ export const TodayView = {
 }
 
 export const CalendarView = {
-  components: { Timeline, PlanBrief },
+  components: { Timeline, PlanBrief, ExperienceList },
   template: `
   <div class="calendar-layout">
     <section class="calendar-card glass">
@@ -306,6 +351,7 @@ export const CalendarView = {
       <plan-brief v-if="$root.selectedPlan" :plan="$root.selectedPlan" />
       <timeline :plan="$root.selectedPlan" :server-time="$root.data.server_time"
         @edit="$root.openItem($event)" @run="$root.runItem($event)" @skip="$root.skipItem($event)" @delete="$root.deleteItem($event)" @delete-block="$root.deleteBlock($event)" />
+      <experience-list :entries="$root.experiences" :date="$root.selectedDate" />
     </section>
   </div>`,
 }
@@ -331,7 +377,7 @@ export const ChangesView = {
     <section class="section-card glass">
       <div class="section-heading"><div><span class="eyebrow">运行记录</span><h2>触发不是盲目发送</h2></div><button class="soft-button" @click="$root.loadRuns">刷新</button></div>
       <div class="run-table"><div class="run-row run-head"><span>小项</span><span>状态</span><span>概率</span><span>时间</span></div>
-        <div v-for="run in $root.runs" class="run-row"><span>{{ $root.itemTitle(run.item_id) }}</span><span>{{ $root.fmt.runStatus(run.status) }}</span><span>{{ run.probability == null ? '—' : Math.round(run.probability * 100) + '%' }}</span><span>{{ $root.fmt.date(run.claimed_at) }}</span></div>
+        <div v-for="run in $root.runs" class="run-row"><span class="run-item"><b>{{ $root.itemTitle(run.item_id) }}</b><em v-if="run.error" class="run-error" :title="run.error">{{ run.error }}</em></span><span>{{ $root.fmt.runStatus(run.status) }}</span><span>{{ run.probability == null ? '—' : Math.round(run.probability * 100) + '%' }}</span><span>{{ $root.fmt.date(run.claimed_at) }}</span></div>
       </div>
     </section>
   </div>`,
@@ -366,6 +412,7 @@ export const ThreadsView = {
           <h3>{{ thread.title }}</h3>
           <p class="thread-next"><span>下一步</span>{{ thread.next_step || '还没有写下一步' }}</p>
           <p v-if="thread.latest_response && (thread.latest_response.note || '').trim()" class="thread-response"><span>上次规划</span>{{ $root.responseLabel(thread.latest_response.response) }} · {{ thread.latest_response.note }}</p>
+          <p v-if="(thread.last_note || '').trim()" class="thread-last"><span>最近打卡</span>{{ thread.last_note }}</p>
           <p class="thread-dossier">{{ thread.dossier || '还没有档案；可以在编辑里补充背景、约定细节和边界。' }}</p>
           <div v-if="(thread.done_when || '').trim() || (thread.materials || '').trim() || (thread.constraints || '').trim()" class="thread-brief">
             <p v-if="(thread.done_when || '').trim()"><span>完成</span>{{ thread.done_when }}</p>
