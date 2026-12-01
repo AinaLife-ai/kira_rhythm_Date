@@ -613,22 +613,77 @@ class PlanService:
              merged["current_activity"], merged["current_note"], revision, actor, now()))
         return await self.day_state(persona_id, day)
 
-    async def record_experience(self, persona_id: str, day: str, content: str, *, kind: str = "note", item_id: str = "") -> dict[str, Any]:
-        day = parse_date(day).isoformat()
+    async def record_experience(self, persona_id: str, day: str | None, content: str, *,
+                                kind: str = "note", item_id: str = "") -> dict[str, Any]:
+        content = str(content or "")
+        day = str(day or "").strip() or None
         if not content.strip() or len(content) > 8000:
-            raise KRDError("invalid_experience", "Experience must be non-empty and at most 8000 characters")
+            raise KRDError("invalid_experience", "record_experience requires content (non-empty, <=8000 chars)")
+        item_id = str(item_id or "").strip()
+        owner = None
         if item_id:
             item_id = await self.resolve_item_id(persona_id, item_id)
             owner = await self.store.one(
-                "SELECT p.persona_id FROM items i JOIN plans p ON p.id=i.plan_id WHERE i.id=?", (item_id,))
+                "SELECT p.persona_id, p.date FROM items i JOIN plans p ON p.id=i.plan_id WHERE i.id=?",
+                (item_id,))
             if not owner or owner["persona_id"] != persona_id:
                 raise KRDError("not_found", "Experience item not found in this persona")
-        kind = str(kind)[:40]
+        # An experience recorded from an item belongs to that item's plan day,
+        # not to the wall-clock day that happened to be current at write time.
+        # This keeps cross-midnight dreams attached to the correct agenda.
+        if not day:
+            day = owner["date"] if owner else await self.current_date(persona_id)
+        day = parse_date(str(day)).isoformat()
+        kind = str(kind or "note")[:40]
         identifier = new_id("exp")
         await self.store.execute(
             "INSERT INTO experiences(id,persona_id,date,item_id,kind,content,created_at) VALUES(?,?,?,?,?,?,?)",
             (identifier, persona_id, day, item_id, kind, content.strip(), now()))
         return {"id": identifier, "date": day, "kind": kind, "item_id": item_id}
+
+    async def update_experience(self, persona_id: str, experience_id: str,
+                                patch: dict[str, Any]) -> dict[str, Any]:
+        row = await self.store.one(
+            "SELECT * FROM experiences WHERE id=? AND persona_id=?", (experience_id, persona_id))
+        if not row:
+            raise KRDError("not_found", "Experience not found")
+        changes: dict[str, Any] = {}
+        if "content" in patch:
+            content = str(patch.get("content") or "").strip()
+            if not content or len(content) > 8000:
+                raise KRDError("invalid_experience",
+                               "record_experience requires content (non-empty, <=8000 chars)")
+            changes["content"] = content
+        if "kind" in patch:
+            changes["kind"] = str(patch.get("kind") or "note")[:40]
+        if "date" in patch:
+            changes["date"] = parse_date(str(patch.get("date") or "")).isoformat()
+        if "item_id" in patch:
+            item_id = str(patch.get("item_id") or "")
+            if item_id:
+                item_id = await self.resolve_item_id(persona_id, item_id)
+                owner = await self.store.one(
+                    "SELECT p.persona_id FROM items i JOIN plans p ON p.id=i.plan_id WHERE i.id=?",
+                    (item_id,))
+                if not owner or owner["persona_id"] != persona_id:
+                    raise KRDError("not_found", "Experience item not found in this persona")
+            changes["item_id"] = item_id
+        if changes:
+            assignments = ",".join(f"{key}=?" for key in changes)
+            await self.store.execute(
+                f"UPDATE experiences SET {assignments} WHERE id=? AND persona_id=?",
+                tuple(changes.values()) + (experience_id, persona_id))
+        return await self.store.one(
+            "SELECT * FROM experiences WHERE id=? AND persona_id=?", (experience_id, persona_id))
+
+    async def delete_experience(self, persona_id: str, experience_id: str) -> dict[str, Any]:
+        row = await self.store.one(
+            "SELECT id FROM experiences WHERE id=? AND persona_id=?", (experience_id, persona_id))
+        if not row:
+            raise KRDError("not_found", "Experience not found")
+        await self.store.execute(
+            "DELETE FROM experiences WHERE id=? AND persona_id=?", (experience_id, persona_id))
+        return {"id": experience_id, "deleted": True}
 
     async def experiences(self, persona_id: str, day: str | None = None, item_id: str = "", limit: int = 20) -> list[dict[str, Any]]:
         limit = max(1, min(100, int(limit)))

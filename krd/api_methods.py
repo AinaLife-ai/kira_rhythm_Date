@@ -178,11 +178,29 @@ class ApiMixin:
         persona_id = await self._persona(persona)
         return await self._call(self.runtime.plans.experiences, persona_id, date or None, item_id, limit)
 
+    @register.api(method="PUT", path="/v1/experiences/{experience_id}")
+    async def api_update_experience(self, experience_id: str, payload: dict, persona: str = ""):
+        persona_id = await self._persona(persona)
+        async def update():
+            result = await self.runtime.plans.update_experience(persona_id, experience_id, payload)
+            await self._notify("data_changed", persona_id, source="experience")
+            return result
+        return await self._call(update)
+
+    @register.api(method="DELETE", path="/v1/experiences/{experience_id}")
+    async def api_delete_experience(self, experience_id: str, persona: str = ""):
+        persona_id = await self._persona(persona)
+        async def remove():
+            result = await self.runtime.plans.delete_experience(persona_id, experience_id)
+            await self._notify("data_changed", persona_id, source="experience")
+            return result
+        return await self._call(remove)
+
     @register.api(method="POST", path="/v1/experiences")
     async def api_add_experience(self, payload: dict, persona: str = ""):
         persona_id = await self._persona(persona)
-        day = payload.get("date") or await self.runtime.plans.current_date(persona_id)
-        result = await self._call(self.runtime.plans.record_experience, persona_id, day,
+        result = await self._call(self.runtime.plans.record_experience, persona_id,
+                                  payload.get("date") or None,
                                   str(payload.get("content", "")), kind=payload.get("kind", "note"),
                                   item_id=payload.get("item_id", ""))
         await self._notify("data_changed", persona_id, source="experience")
@@ -225,13 +243,13 @@ class ApiMixin:
     @register.api(method="GET", path="/v1/threads")
     async def api_threads(self, status: str = "", kind: str = "", limit: int = 50, persona: str = ""):
         persona_id = await self._persona(persona)
-        return await self._call(self.runtime.threads.list, persona_id, status=status, kind=kind, limit=limit)
+        return await self._call(self.runtime.threads.list, persona_id, status=status, kind=kind, limit=limit, include_responses=True)
 
     @register.api(method="GET", path="/v1/threads/{thread_id}")
     async def api_thread(self, thread_id: str, persona: str = ""):
         persona_id = await self._persona(persona)
         async def load():
-            result = await self.runtime.threads.get(persona_id, thread_id)
+            result = await self.runtime.threads.get(persona_id, thread_id, include_responses=True)
             if result is None:
                 raise KRDError("thread_not_found", "Thread not found")
             return result

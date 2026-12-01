@@ -1,5 +1,13 @@
 # KRD 验证记录
 
+## 1.5.0 体验上下文追加审计（2026-12-01）
+
+- 244 pytest × 4 框架：KiraAI 3.1.2 / 3.2.0-beta.1 / 3.3.0 / 3.4.0，全部通过。
+- 4 组 framework smoke、真实 IM 工作流 E2E、HTTP API integration 全部通过（routes 45、tools 3）。
+- release audit、pyflakes、全部前端 JS `node --check`、31 秒 soak 全部通过。
+- 浏览器实际渲染：设置页未关联体验/每项条数/总预算字段、体验面板「未关联小项」标签、保存刷新正常，无 console error。
+- 性能实测：20 项/20 条体验的 `compact_state` 约 7.8 ms；500 项/1000 条体验的 Agenda 渲染约 1.3 ms；体验按日期查询约 4 ms；`EXPLAIN QUERY PLAN` 命中 `experiences_persona(persona_id,date)` 索引。
+
 验证日期：2026-11-17（Asia/Shanghai）。
 
 ## 测试结论

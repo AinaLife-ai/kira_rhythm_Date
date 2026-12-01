@@ -45,8 +45,14 @@ def test_settings_draft_normalizes_preview_and_partial_config():
     fixture = (ROOT / "tests" / "web_fixture.js").read_text(encoding="utf-8")
     assert "calendar_context: { holiday: true" in app
     assert "this.draft.inject_agenda ??= true" in app
+    assert "this.draft.inject_unlinked_experience ??= true" in app
+    assert "this.draft.agenda_experience_per_item ??= 2" in app
+    assert "this.draft.agenda_experience_max_chars ??= 480" in app
     assert "普通聊天附带待办清单" in views
     assert "待办清单最多字符数" in views
+    assert "附带未关联体验" in views
+    assert "每个小项最多显示体验条数" in views
+    assert "agenda_experience_per_item" in fixture
     assert "calendar_context" in fixture
 
 def test_bottom_nav_uses_six_columns_without_wrapping():
@@ -72,7 +78,7 @@ def test_tool_prompts_are_compact_and_keep_contract_tokens():
     guide = guide_match.group(1)
 
     assert len(descriptions["rhythm_plan"]) <= 320
-    assert len(descriptions["rhythm_update"]) <= 700
+    assert len(descriptions["rhythm_update"]) <= 800
     assert len(guide) <= 680
 
     for token in ("expected_revision", "current_plan.revision", "threads_requiring_response",
@@ -190,3 +196,26 @@ def test_task_brief_fields_and_prompt_contract():
     assert "done_when 完成/验收标准" in config
     assert "(item.done_when || '').trim()" in views
     assert "(thread.done_when || '').trim()" in views
+
+def test_thread_response_contract_and_ui():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    config = (ROOT / "krd" / "config.py").read_text(encoding="utf-8")
+    threads = (ROOT / "krd" / "threads.py").read_text(encoding="utf-8")
+    app = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    views = (ROOT / "web" / "js" / "views.js").read_text(encoding="utf-8")
+    index = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    css = (ROOT / "web" / "css" / "nte.css").read_text(encoding="utf-8")
+    assert "thread_id+response（advance/defer/waiting/no_change）+note" in main
+    assert "thread_touch 用 thread_id+note" in main
+    assert "thread_close 用 thread_id+status+note" in main
+    assert "record_experience 用 content" in main
+    assert "day_state 用 current_*" in main
+    assert "thread_response 的 note 只作本次规划依据" in config
+    assert 'entry.get("decision")' in threads and 'entry.get("reason"' in threads
+    assert "latest_response" in threads
+    assert "latest_response" in views and "thread-response" in views
+    assert "thread-last" in views
+    assert "responseLabel(value)" in app
+    assert ".thread-response" in css and ".thread-last" in css
+    assert "loadExperiences" in app and "experience-section" in views and "experience-editor" in index
+    assert "run-error" in views and ".run-error" in css

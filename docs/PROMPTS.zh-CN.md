@@ -12,9 +12,9 @@ user_prompt
 ├─ 原始消息链中的短标记：[生活节律｜系统触发]
 ├─ KRD 动态上下文 Prompt（persist=False，render_template=False）
 │  ├─ planning：目标日、日历、天气、约束、完整当前计划、历史
-│  ├─ review：完整计划、下一项、DayState、日历、最近 diff、非强制引导
+│  ├─ review：完整计划、下一项、DayState、日历、最近 diff、最近体验摘要、非强制引导
 │  └─ item：当前项、所属组、DayState、日历、delivery_policy、最近 diff
-└─ 普通聊天：精简 DayState Prompt（persist=False）
+└─ 普通聊天：精简 DayState Prompt（persist=False），Agenda 可含关联体验摘要
 ```
 
 `notice` 模式下，`[生活节律｜系统触发]` 按框架默认持久；动态块不进入历史。`full` 模式只额外持久化用户明确选择的模板；`none` 对当前消息标记关闭持久化。安静、自动和检查提醒没有任何代码改写模型输出的钩子，全部依靠 `delivery_policy.guidance` 引导，实际输出原样落账。
@@ -24,13 +24,13 @@ user_prompt
 ```text
 [KRD 生活节律]
 
-工具：rhythm_plan 创建/修订计划；rhythm_update 改日程/DayState/目标/梦与体验；rhythm_view 查询。
-计划用 plans:[{date,title,items:[...]}]；items 扁平，block 为分组名（同名归组），时间 at 或 start/end（HH:MM[:SS]），不嵌套 blocks/schedule；规划优先 focus.date。
-修订已有计划必须带 plans[].expected_revision=current_plan.revision，不重复新建；带 items[].id 可保留身份与采样。
-有 threads_requiring_response 时先逐条 thread_response（advance/defer/waiting/no_change + 依据）；只有 threads_reference 时不要求。
-普通响应即触发，<msg/> 合法；只执行 current_item.instruction；回顾非强制，不要为检查制造修改。
-目标层启用时用 thread_add/thread_touch（执行小项带 item_id）；梦/体验用 record_experience 记录；遵守权限、数量、概率、日型、禁止/安静/必需覆盖规则。
-[KRD Threads]/[KRD Agenda] 只读，#后8位短 ID 可直接给 rhythm_view/rhythm_update；Agenda 的 -> 是目标会话。
+rhythm_plan 创建/修订计划；rhythm_update 改日程/状态/目标/体验；rhythm_view 查询。
+计划用 plans:[{date,title,items:[...]}]；items 扁平，block 为分组名（同名归组），时间 at 或 start/end（HH:MM[:SS]），不嵌套 blocks/schedule；优先 focus.date。
+修订带 plans[].expected_revision=current_plan.revision；items[].id 保留身份。
+有 threads_requiring_response 先逐条 thread_response（advance/defer/waiting/no_change+依据）；threads_reference 不要求。
+普通响应即触发，<msg/> 合法；只执行 current_item.instruction；回顾非强制，不要造修改。
+目标层用 thread_add/thread_touch（执行小项带 item_id）；梦/体验用 record_experience（自动归当前项）；遵守权限、数量、概率、日型、禁止/安静/必需覆盖规则。
+[KRD Threads]/[KRD Agenda] 只读，#后8位短 ID 可直接给 rhythm_view/rhythm_update；Agenda 的 exp 是体验摘要（全文用 rhythm_view experiences），-> 是目标会话。
 ```
 
 ## 3. 默认规划提示词
@@ -39,7 +39,7 @@ user_prompt
 现在是你的生活规划时刻。请根据当前人格、日型、天气、最近生活与约束，用 rhythm_plan 创建或修订接下来的完整计划。时间设置支持精确到秒：at/start/end 使用 HH:MM 或 HH:MM:SS。
 你拥有自主性：不必塞满上限，可以保留空白，也可以安排安静活动。每个小项给出明确意图、时间、执行会话和互动方式。
 已有计划时，这是一次重新审视的机会，严禁机械重复；保持昨天的做法不是默认选项，必须根据长期与短期的实际情况变化。
-涉及项目、约定/承诺、长期目标或未完成小事时，小项和目标都写任务简报：小项 instruction 写本次具体动作，方案和流程多步时清晰可操作；目标（thread）dossier 写背景/现状/已有材料/边界，next_step 写下一步（依赖具体信息时写清操作/位置/号码）；两边共有 done_when 完成/验收标准，materials 文件路径/工具/会话 ID/链接/草稿位置（只写确定的，不确定就写执行时如何生产或定位），constraints 这次不准备做的边界（只写会改变行为的）。
+涉及项目、约定/承诺、长期目标或未完成小事时，小项和目标都写任务简报：小项 instruction 写本次具体动作，方案和流程多步时清晰可操作；目标（thread）dossier 写背景/现状/已有材料/边界，next_step 写下一步（依赖具体信息时写清操作/位置/号码）；两边共有 done_when 完成/验收标准，materials 文件路径/工具/会话 ID/链接/草稿位置（只写确定的，不确定就写执行时如何生产或定位），constraints 这次不准备做的边界（只写会改变行为的）。thread_response 的 note 只作本次规划依据；实际进度或 next_step 变化用 thread_touch 或 thread_update 更新目标。
 若上下文包含 threads_requiring_response，必须逐条回应：advance / defer / waiting / no_change，每条一句原因；回应不等于必须推进，no_change 合法但必须有依据。若只有 threads_reference，则它仅供参考，不要求回应。提交前检查每日数量、必需时段、禁止执行与安静投递规则。
 ```
 
@@ -72,9 +72,25 @@ user_prompt
 仅在用户开启检查提醒后发送。默认间隔 360 分钟、下一项前 30 分钟内不再触发；发送目标为距离下一小项最近的可用执行会话。
 
 ```text
-这是一次非强制的生活计划中途检查，不是必须修改或发言的闹钟。请阅读 current_plan、next_item、DayState、最近变化和日历，判断原有时间与安排是否仍然合适。
+这是一次非强制的生活计划中途检查，不是必须修改或发言的闹钟。请阅读 current_plan、next_item、DayState、最近变化、最近体验、日历和目标/约定的打卡，判断原有时间与安排是否仍然合适。
 如果情况已经变化，可用 rhythm_plan 或 rhythm_update 调整；如果仍然合适就保持，不要机械复述日程或报告“检查完成”。若上下文有目标/约定且某条很久没动，可以提一句，但不要为了打卡而打卡。只有确有用户价值时才自然分享当前安排和需要你留意的变化；否则可调用工具，但最终仅输出 <msg/>。本检查不带强制修改要求，遵循当前安静时段和 delivery_policy。
 ```
+
+## 5.4 体验（Experience）在上下文中的位置
+
+体验始终是插件数据库里的完整记录（最多 8000 字），但进入 LLM 的只有按场景裁剪的摘要；全文只在模型明确调用 `rhythm_view(scope="experiences")` 时返回。
+
+| 场景 | 字段/位置 | 内容 |
+|---|---|---|
+| 执行小项 | `day_so_far.experiences` | 当天最近 2 条，每条 80 字，仅 content |
+| 规划 | `recent_outcomes[].notes` | 目标日前 1–2 天，每天最多 3 条，每条 80 字 |
+| review | `recent_experiences` | 当天最新 5 条摘要，含 kind、短 item ID、标题、created_at |
+| 普通聊天 Agenda | `[KRD Agenda]` 小项下方 | 只显示关联到该小项的体验，默认 2 条，每条 80 字；总预算默认 480 字，超出先裁体验 |
+| 普通聊天 DayState | `[KRD DayState]` 的 `exp:` 行 | 未关联小项的体验，默认显示今天最新 1 条 + `(+N)` |
+| `rhythm_view(today/current/day)` | `experiences` | 最多 5 条摘要，含 kind、短 item ID、标题 |
+| `rhythm_view(scope="experiences")` | `result` | 完整记录；`item_id` 支持短 ID |
+
+写入时如果当前是执行小项且模型没有传 `item_id`，自动归到当前小项；有 `item_id` 且没有传日期时，自动使用该小项所属计划的日期。这样跨午夜写的体验仍然会出现在正确日期的 Agenda 上。普通聊天里没有关联小项的体验不会伪造归属，只通过 `exp:` 行和按需查询出现。
 
 ## 5.5 目标与约定（Threads）
 

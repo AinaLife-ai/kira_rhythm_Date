@@ -90,7 +90,7 @@ class KRDPlugin(ApiMixin, BasePlugin):
 
     @register.tool(
         name="rhythm_update",
-        description="调整日程/DayState/目标/梦与体验。operations[] type: day_state, record_experience, update_item, append_item, delete_item, delete_block, thread_add/touch/update/close/response。update_item 用 item_id + patch/平铺字段（title/intent/instruction/done_when/materials/constraints/schedule/at/start/end/target/interaction/probability）；append_item 用 plan_id/date、block、item/平铺字段（同 update_item）；时间 at 或 start/end（HH:MM[:SS]）。thread_response 仅回应 threads_requiring_response（advance/defer/waiting/no_change + 依据）；threads_reference 不要求。目标层启用时 thread_add 可用 dossier/next_step/done_when/materials/constraints，thread_update 可改同名字段/due_at/priority/status；thread_touch 执行小项带 item_id，可带 next_step。",
+        description="调整日程/DayState/目标/梦与体验。operations[] type: day_state, record_experience, update_item, append_item, delete_item, delete_block, thread_add/touch/update/close/response。update_item 用 item_id + patch/平铺字段（title/intent/instruction/done_when/materials/constraints/schedule/at/start/end/target/interaction/probability）；append_item 用 plan_id/date、block、item/平铺字段（同 update_item）；时间 at 或 start/end（HH:MM[:SS]）。thread_response 用 thread_id+response（advance/defer/waiting/no_change）+note（一句依据），仅回应 threads_requiring_response；threads_reference 不要求。目标层启用时 thread_add 可用 dossier/next_step/done_when/materials/constraints，thread_update 可改同名字段/due_at/priority/status；thread_touch 用 thread_id+note+item_id/next_step；thread_close 用 thread_id+status+note；record_experience 用 content+kind/date/item_id；day_state 用 current_*。",
         params={"type": "object", "properties": {"operations": {"type": "array", "items": {"type": "object"}}, "reason": {"type": "string"}}, "required": ["operations"]},
     )
     async def rhythm_update(self, event, **kwargs):
@@ -98,7 +98,7 @@ class KRDPlugin(ApiMixin, BasePlugin):
 
     @register.tool(
         name="rhythm_view",
-        description="按需查看当前日型、DayState、本组、计划、历史、diff、预算、目标/约定或私有体验。",
+        description="按需查看当前日型、DayState、本组、计划、历史、diff、预算、目标/约定或私有体验；today/current/day 含体验摘要，experiences 取全文（item_id 支持短 ID）。",
         params={"type": "object", "properties": {"scope": {"type": "string", "enum": ["calendar", "current", "today", "block", "day", "range", "history", "diff", "quota", "experiences", "threads", "thread"], "default": "current"}, "date": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"}, "plan_id": {"type": "string"}, "item_id": {"type": "string"}, "thread_id": {"type": "string"}, "status": {"type": "string", "enum": ["open", "paused", "done", "dropped", "deleted"]}, "kind": {"type": "string", "enum": ["goal", "promise", "project", "habit", "open_loop", "mystery"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}},
     )
     async def rhythm_view(self, event, **kwargs):

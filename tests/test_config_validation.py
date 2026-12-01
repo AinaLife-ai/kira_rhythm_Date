@@ -7,7 +7,8 @@ import pytest_asyncio
 
 from krd.config import (DEFAULT_EXECUTION_PROMPT, DEFAULT_PLANNING_PROMPT, DEFAULT_REVIEW_PROMPT,
                         LEGACY_EXECUTION_PROMPT, LEGACY_PLANNING_PROMPT, LEGACY_REVIEW_PROMPT,
-                        PRIOR_EXECUTION_PROMPT, PRIOR_PLANNING_PROMPT, PRIOR_REVIEW_PROMPT, normalized)
+                        PRIOR_EXECUTION_PROMPT, PRIOR_PLANNING_PROMPT, PRIOR_PLANNING_PROMPT_139,
+                        PRIOR_REVIEW_PROMPT, PRIOR_REVIEW_PROMPT_140, normalized)
 from krd.models import KRDError
 from krd.store import Store
 
@@ -87,6 +88,20 @@ async def test_seconds_are_accepted_for_clock_and_windows(store):
     assert config["quiet_delivery_windows"][0]["end"] == "07:00:10"
 
 
+def test_experience_context_defaults_and_ranges():
+    config = normalized({})
+    assert config["inject_unlinked_experience"] is True
+    assert config["agenda_experience_per_item"] == 2
+    assert config["agenda_experience_max_chars"] == 480
+    for patch in ({"agenda_experience_per_item": -1},
+                  {"agenda_experience_per_item": 6},
+                  {"agenda_experience_max_chars": 79},
+                  {"agenda_experience_max_chars": 2001},
+                  {"inject_unlinked_experience": 1}):
+        with pytest.raises(KRDError):
+            normalized(patch)
+
+
 def test_legacy_default_prompts_upgrade_without_touching_custom_text():
     migrated = normalized({
         "planning_prompt": LEGACY_PLANNING_PROMPT,
@@ -112,12 +127,18 @@ def test_legacy_default_prompts_upgrade_without_touching_custom_text():
     assert prior["execution_prompt"] == DEFAULT_EXECUTION_PROMPT
     assert prior["planning_review"]["prompt"] == DEFAULT_REVIEW_PROMPT
 
+    prior_140 = normalized({"planning_review": {"prompt": PRIOR_REVIEW_PROMPT_140}})
+    assert prior_140["planning_review"]["prompt"] == DEFAULT_REVIEW_PROMPT
+
     prior_planning = normalized({
         "planning_prompt": PRIOR_PLANNING_PROMPT,
         "threads": {"execution_excerpt_chars": 300},
     })
     assert prior_planning["planning_prompt"] == DEFAULT_PLANNING_PROMPT
     assert prior_planning["threads"]["execution_excerpt_chars"] == 800
+
+    prior_139 = normalized({"planning_prompt": PRIOR_PLANNING_PROMPT_139})
+    assert prior_139["planning_prompt"] == DEFAULT_PLANNING_PROMPT
 
     custom_excerpt = normalized({"threads": {"execution_excerpt_chars": 400}})
     assert custom_excerpt["threads"]["execution_excerpt_chars"] == 400

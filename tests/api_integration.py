@@ -94,6 +94,19 @@ def run(framework: Path, plugin_root: Path):
             assert saved_item["materials"] == "材料路径"
             assert saved_item["constraints"] == "边界"
             item_id = saved_item["id"]
+            experience = await client.post(f"{base}/experiences", json={
+                "date": tomorrow, "kind": "dream", "content": "旧体验", "item_id": item_id,
+            })
+            assert experience.status_code == 200, experience.text
+            experience_id = experience.json()["id"]
+            updated_experience = await client.put(
+                f"{base}/experiences/{experience_id}", json={"content": "新体验", "kind": "note"})
+            assert updated_experience.status_code == 200, updated_experience.text
+            assert updated_experience.json()["content"] == "新体验"
+            experiences = await client.get(f"{base}/experiences?date={tomorrow}")
+            assert any(item["id"] == experience_id for item in experiences.json())
+            deleted_experience = await client.delete(f"{base}/experiences/{experience_id}")
+            assert deleted_experience.status_code == 200 and deleted_experience.json()["deleted"] is True
             patched = await client.patch(f"{base}/items/{item_id}", json={"title": "API 小项改名"})
             assert patched.status_code == 200, patched.text
             assert patched.json()["plan"]["revision_actor"] == "user"

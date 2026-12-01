@@ -1,4 +1,4 @@
-import { get, put } from './api.js?v=1.3.9'
+import { get, put } from './api.js?v=1.5.0'
 
 export const state = Vue.reactive({
   loading: true,
@@ -15,6 +15,8 @@ export const state = Vue.reactive({
   threadEditor: null,
   threadTouch: null,
   threads: [],
+  experiences: [],
+  experienceEditor: null,
   dayStateEditor: false,
   dayTypeEditor: null,
   templateEditor: null,

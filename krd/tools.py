@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from .context import EXPERIENCE_DIGEST_LIMIT
 from .models import KRDError, compact_error
 from .store import dumps
 from .llm_format import prepare_llm_payload
@@ -38,6 +39,8 @@ def _item_patch(operation: dict) -> dict:
     if not isinstance(patch, dict):
         raise KRDError("invalid_patch", "update_item patch must be an object", field="patch")
     patch = dict(patch)
+    if "session" in patch and "target" not in patch:
+        patch["target"] = patch.pop("session")
     if "probability" in patch and "execution_probability" not in patch:
         patch["execution_probability"] = patch.pop("probability")
     if "schedule" not in patch:
@@ -161,6 +164,7 @@ async def rhythm_update(event, operations: list[dict], reason: str = "", **kwarg
             raise KRDError("invalid_operations", "Provide 1–50 operations")
         metadata = runtime.context_builder.metadata(event)
         planning_meta = next((item for item in metadata if item.get("kind") == "planning"), None)
+        item_meta = next((item for item in metadata if item.get("kind") == "item"), None)
         run_id = planning_meta["run_id"] if planning_meta else ""
         cfg = await runtime.store.get_config(persona_id)
         threads_enabled = bool(cfg.get("threads", {}).get("enabled", True))
@@ -182,14 +186,35 @@ async def rhythm_update(event, operations: list[dict], reason: str = "", **kwarg
                     raise KRDError("threads_disabled", "Threads are disabled for this persona")
                 if kind == "day_state":
                     day = operation.get("date") or await runtime.plans.current_date(persona_id)
-                    patch = operation.get("patch") or {key: value for key, value in operation.items()
-                                                       if key.startswith("current_")}
+                    patch = operation.get("patch")
+                    if patch is not None and not isinstance(patch, dict):
+                        raise KRDError("invalid_day_state", "day_state patch must be an object", field="patch")
+                    if not patch:
+                        aliases = {
+                            "appearance": "current_appearance", "mood": "current_mood",
+                            "location": "current_location", "activity": "current_activity",
+                            "note": "current_note",
+                        }
+                        patch = {}
+                        for key, value in operation.items():
+                            target = aliases.get(key, key)
+                            if target.startswith("current_"):
+                                patch[target] = value
+                    if not patch:
+                        raise KRDError(
+                            "invalid_day_state", "day_state needs patch or current_* fields",
+                            hint="use current_appearance/current_mood/current_location/current_activity/current_note")
                     result = await runtime.plans.set_day_state(persona_id, day, patch, "bot", reason)
                 elif kind == "record_experience":
-                    day = operation.get("date") or await runtime.plans.current_date(persona_id)
+                    content = operation.get("content")
+                    if not str(content or "").strip():
+                        content = operation.get("note") or operation.get("text") or ""
+                    item_id = str(operation.get("item_id") or "").strip()
+                    if not item_id and item_meta:
+                        item_id = str(item_meta.get("item_id") or "")
                     result = await runtime.plans.record_experience(
-                        persona_id, day, str(operation.get("content", "")), kind=operation.get("kind", "note"),
-                        item_id=operation.get("item_id", ""))
+                        persona_id, operation.get("date") or None, str(content),
+                        kind=operation.get("kind", "note"), item_id=item_id)
                 elif kind == "update_item":
                     item_id = _required(operation, "item_id", "item_required", "item_id is required for update_item")
                     patch = _item_patch(operation)
@@ -211,7 +236,7 @@ async def rhythm_update(event, operations: list[dict], reason: str = "", **kwarg
                     if not isinstance(raw_item, dict) or not raw_item:
                         keys = ("title", "intent", "instruction", "done_when", "materials", "constraints",
                                 "schedule", "at", "start", "end", "occurrences", "window_mode",
-                                "interval_minutes", "interval_seconds", "target", "interaction",
+                                "interval_minutes", "interval_seconds", "session", "target", "interaction",
                                 "probability", "execution_probability", "category", "thread_id")
                         raw_item = {key: operation[key] for key in keys if key in operation}
                     if not raw_item:
@@ -241,8 +266,11 @@ async def rhythm_update(event, operations: list[dict], reason: str = "", **kwarg
                     result = await runtime.threads.add(persona_id, operation, actor="bot")
                 elif kind == "thread_touch":
                     thread_id = _required(operation, "thread_id", "thread_required", "thread_id is required for thread_touch")
+                    note = operation.get("note")
+                    if not str(note or "").strip():
+                        note = operation.get("reason") or operation.get("content") or ""
                     result = await runtime.threads.touch(
-                        persona_id, thread_id, str(operation.get("note", "")),
+                        persona_id, thread_id, str(note),
                         next_step=operation.get("next_step"), item_id=operation.get("item_id", ""), actor="bot")
                 elif kind == "thread_update":
                     thread_id = _required(operation, "thread_id", "thread_required", "thread_id is required for thread_update")
@@ -255,9 +283,12 @@ async def rhythm_update(event, operations: list[dict], reason: str = "", **kwarg
                         persona_id, thread_id, patch, actor="bot", note=str(operation.get("note", "")))
                 elif kind == "thread_close":
                     thread_id = _required(operation, "thread_id", "thread_required", "thread_id is required for thread_close")
+                    note = operation.get("note")
+                    if not str(note or "").strip():
+                        note = operation.get("reason") or operation.get("content") or ""
                     result = await runtime.threads.close(
                         persona_id, thread_id, str(operation.get("status", "done")),
-                        str(operation.get("note", "")), actor="bot", run_id=run_id)
+                        str(note), actor="bot", run_id=run_id)
                 elif kind == "thread_response":
                     thread_responses.append(operation)
                     continue
@@ -321,7 +352,9 @@ async def rhythm_view(event, scope: str = "current", date: str = "", start: str 
         elif scope in {"current", "today"}:
             result = {"date": today, "day_state": await plans_service.day_state(persona_id, today),
                       "plan": await plans_service.get_plan_by_date(persona_id, today),
-                      "recent_changes": await plans_service.recent_changes(persona_id, today, 2, meaningful_only=True)}
+                      "recent_changes": await plans_service.recent_changes(persona_id, today, 2, meaningful_only=True),
+                      "experiences": await runtime.context_builder.experience_digest(
+                          persona_id, today, limit=min(limit, EXPERIENCE_DIGEST_LIMIT))}
         elif scope == "block":
             if not item_id:
                 raise KRDError("item_required", "item_id is required for block view")
@@ -337,6 +370,8 @@ async def rhythm_view(event, scope: str = "current", date: str = "", start: str 
             plan = await plans_service.get_plan_by_date(persona_id, today)
             result = ({**plan, "recent_changes": await plans_service.recent_changes(persona_id, today, 3, meaningful_only=True)}
                       if plan else {"plan": None, "recent_changes": await plans_service.recent_changes(persona_id, today, 3, meaningful_only=True)})
+            result["experiences"] = await runtime.context_builder.experience_digest(
+                persona_id, today, limit=min(limit, EXPERIENCE_DIGEST_LIMIT))
         elif scope in {"range", "history"}:
             config = await runtime.store.get_config(persona_id)
             end = end or (datetime.fromisoformat(today) - timedelta(days=1)).date().isoformat()
@@ -354,6 +389,8 @@ async def rhythm_view(event, scope: str = "current", date: str = "", start: str 
                 (persona_id, __import__('time').time() - config["modify_window_seconds"]))
             result = {"used": row["used"], "limit": config["max_change_units"], "window_seconds": config["modify_window_seconds"]}
         elif scope == "experiences":
+            if item_id:
+                item_id = await plans_service.resolve_item_id(persona_id, item_id)
             result = await plans_service.experiences(persona_id, date or None, item_id, limit)
         elif scope == "threads":
             if runtime.threads is None:

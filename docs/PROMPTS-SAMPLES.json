@@ -1,5 +1,5 @@
 {
-  "_note": "Historical v1.2.18 sample. Current defaults and Threads/context fields are documented in PROMPTS.zh-CN.md.",
+  "_note": "Historical v1.2.18 sample. Current defaults and Threads/experience context fields are documented in PROMPTS.zh-CN.md.",
   "_generated_for": "1.2.18",
   "notice_chain_text": "[生活节律｜系统触发]\n",
   "static_tool_guide": "[KRD 生活节律]\n你可以用 rhythm_plan 创建/修订完整生活计划，用 rhythm_update 调整后续小项、DayState 或记录梦与体验，用 rhythm_view 按需查看日程或万年历（农历、节气、法定假期）。普通模型响应即已触发，不需要完成工具；<msg/> 合法。所有修改遵守用户权限、数量、概率、日型、禁止执行/安静投递/必需覆盖规则。已有 Plan 是修订，不重复新建。",
