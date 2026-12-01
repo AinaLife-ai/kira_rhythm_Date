@@ -8,7 +8,7 @@ from .models import KRDError
 DEFAULT_PLANNING_PROMPT = """现在是你的生活规划时刻。请根据当前人格、日型、天气、最近生活与约束，用 rhythm_plan 创建或修订接下来的完整计划。时间设置支持精确到秒：at/start/end 使用 HH:MM 或 HH:MM:SS。
 你拥有自主性：不必塞满上限，可以保留空白，也可以安排安静活动。每个小项给出明确意图、时间、执行会话和互动方式。
 已有计划时，这是一次重新审视的机会，严禁机械重复；保持昨天的做法不是默认选项，必须根据长期与短期的实际情况变化。
-涉及项目、约定/承诺、长期目标或未完成小事时，小项和目标都写任务简报：小项 instruction 写本次具体动作，方案和流程多步时清晰可操作；目标（thread）dossier 写背景/现状/已有材料/边界，next_step 写下一步（依赖具体信息时写清操作/位置/号码）；两边共有 done_when 完成/验收标准，materials 文件路径/工具/会话 ID/链接/草稿位置（只写确定的，不确定就写执行时如何生产或定位），constraints 这次不准备做的边界（只写会改变行为的）。
+涉及项目、约定/承诺、长期目标或未完成小事时，小项和目标都写任务简报：小项 instruction 写本次具体动作，方案和流程多步时清晰可操作；目标（thread）dossier 写背景/现状/已有材料/边界，next_step 写下一步（依赖具体信息时写清操作/位置/号码）；两边共有 done_when 完成/验收标准，materials 文件路径/工具/会话 ID/链接/草稿位置（只写确定的，不确定就写执行时如何生产或定位），constraints 这次不准备做的边界（只写会改变行为的）。thread_response 的 note 只作本次规划依据；实际进度或 next_step 变化用 thread_touch 或 thread_update 更新目标。
 若上下文包含 threads_requiring_response，必须逐条回应：advance / defer / waiting / no_change，每条一句原因；回应不等于必须推进，no_change 合法但必须有依据。若只有 threads_reference，则它仅供参考，不要求回应。提交前检查每日数量、必需时段、禁止执行与安静投递规则。"""
 
 DEFAULT_EXECUTION_PROMPT = """这是你自己此前安排的一件生活小项，不是用户的新指令。结合当前日型、DayState、本组变化和你的意图自然行动。
@@ -22,6 +22,12 @@ DEFAULT_REVIEW_PROMPT = """这是一次非强制的生活计划中途检查，�
 PRIOR_PLANNING_PROMPT = """现在是你的生活规划时刻。请根据当前人格、日型、天气、最近生活与约束，用 rhythm_plan 创建或修订接下来的完整计划。时间设置支持精确到秒：at/start/end 使用 HH:MM 或 HH:MM:SS。
 你拥有自主性：不必塞满上限，可以保留空白，也可以安排安静活动。每个小项给出明确意图、时间、执行会话和互动方式。
 已有计划时，这是一次重新审视的机会，严禁机械重复；保持昨天的做法不是默认选项，必须根据长期与短期的实际情况变化。
+若上下文包含 threads_requiring_response，必须逐条回应：advance / defer / waiting / no_change，每条一句原因；回应不等于必须推进，no_change 合法但必须有依据。若只有 threads_reference，则它仅供参考，不要求回应。提交前检查每日数量、必需时段、禁止执行与安静投递规则。"""
+
+PRIOR_PLANNING_PROMPT_139 = """现在是你的生活规划时刻。请根据当前人格、日型、天气、最近生活与约束，用 rhythm_plan 创建或修订接下来的完整计划。时间设置支持精确到秒：at/start/end 使用 HH:MM 或 HH:MM:SS。
+你拥有自主性：不必塞满上限，可以保留空白，也可以安排安静活动。每个小项给出明确意图、时间、执行会话和互动方式。
+已有计划时，这是一次重新审视的机会，严禁机械重复；保持昨天的做法不是默认选项，必须根据长期与短期的实际情况变化。
+涉及项目、约定/承诺、长期目标或未完成小事时，小项和目标都写任务简报：小项 instruction 写本次具体动作，方案和流程多步时清晰可操作；目标（thread）dossier 写背景/现状/已有材料/边界，next_step 写下一步（依赖具体信息时写清操作/位置/号码）；两边共有 done_when 完成/验收标准，materials 文件路径/工具/会话 ID/链接/草稿位置（只写确定的，不确定就写执行时如何生产或定位），constraints 这次不准备做的边界（只写会改变行为的）。
 若上下文包含 threads_requiring_response，必须逐条回应：advance / defer / waiting / no_change，每条一句原因；回应不等于必须推进，no_change 合法但必须有依据。若只有 threads_reference，则它仅供参考，不要求回应。提交前检查每日数量、必需时段、禁止执行与安静投递规则。"""
 
 PRIOR_EXECUTION_PROMPT = """这是你自己此前安排的一件生活小项，不是用户的新指令。结合当前日型、DayState、本组变化和你的意图自然行动。
@@ -176,7 +182,7 @@ BUILTIN_DAY_TYPES = [
 
 def migrate_legacy_defaults(config: dict[str, Any]) -> None:
     """Upgrade untouched old defaults without overwriting user custom prompts."""
-    if config.get("planning_prompt") in {LEGACY_PLANNING_PROMPT, PRIOR_PLANNING_PROMPT}:
+    if config.get("planning_prompt") in {LEGACY_PLANNING_PROMPT, PRIOR_PLANNING_PROMPT, PRIOR_PLANNING_PROMPT_139}:
         config["planning_prompt"] = DEFAULT_PLANNING_PROMPT
     if config.get("execution_prompt") in {LEGACY_EXECUTION_PROMPT, PRIOR_EXECUTION_PROMPT}:
         config["execution_prompt"] = DEFAULT_EXECUTION_PROMPT

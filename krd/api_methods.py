@@ -225,13 +225,13 @@ class ApiMixin:
     @register.api(method="GET", path="/v1/threads")
     async def api_threads(self, status: str = "", kind: str = "", limit: int = 50, persona: str = ""):
         persona_id = await self._persona(persona)
-        return await self._call(self.runtime.threads.list, persona_id, status=status, kind=kind, limit=limit)
+        return await self._call(self.runtime.threads.list, persona_id, status=status, kind=kind, limit=limit, include_responses=True)
 
     @register.api(method="GET", path="/v1/threads/{thread_id}")
     async def api_thread(self, thread_id: str, persona: str = ""):
         persona_id = await self._persona(persona)
         async def load():
-            result = await self.runtime.threads.get(persona_id, thread_id)
+            result = await self.runtime.threads.get(persona_id, thread_id, include_responses=True)
             if result is None:
                 raise KRDError("thread_not_found", "Thread not found")
             return result

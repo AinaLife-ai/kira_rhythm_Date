@@ -152,6 +152,8 @@ class ThreadService:
             "last_note": row.get("last_note", "") or "",
             "log_count": int(row.get("log_count", 0) or 0),
         }
+        if row.get("latest_response") is not None:
+            result["latest_response"] = row["latest_response"]
         if dossier_truncated:
             result["dossier_truncated"] = True
         result.update(self._due_info(str(row.get("due_at") or ""), config))
@@ -199,6 +201,26 @@ class ThreadService:
         return [self._public(row, config, dossier_mode="excerpt", excerpt_chars=300)
                 for row in selected]
 
+    async def _latest_responses(self, identifiers: Iterable[str]) -> dict[str, dict[str, Any]]:
+        ids = list(dict.fromkeys(str(item) for item in identifiers if item))
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        rows = await self.store.all(
+            "SELECT r.thread_id,r.response,r.note,r.created_at FROM thread_responses r "
+            "JOIN (SELECT thread_id,MAX(created_at) AS latest FROM thread_responses "
+            f"WHERE thread_id IN ({placeholders}) GROUP BY thread_id) m "
+            "ON m.thread_id=r.thread_id AND m.latest=r.created_at "
+            "ORDER BY r.created_at DESC,r.id DESC", tuple(ids))
+        result: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            result.setdefault(row["thread_id"], {
+                "response": row["response"],
+                "note": row["note"],
+                "created_at": row["created_at"],
+            })
+        return result
+
     async def _row(self, persona_id: str, identifier: str, *, include_deleted: bool = False) -> dict[str, Any] | None:
         where = "id=? AND persona_id=?"
         if not include_deleted:
@@ -233,7 +255,8 @@ class ThreadService:
     # CRUD
     # ------------------------------------------------------------------
     async def list(self, persona_id: str, *, status: str = "", kind: str = "",
-                   limit: int = 50, include_deleted: bool = False) -> list[dict[str, Any]]:
+                   limit: int = 50, include_deleted: bool = False,
+                   include_responses: bool = False) -> list[dict[str, Any]]:
         config = await self.store.get_config(persona_id)
         clauses = ["persona_id=?"]
         params: list[Any] = [persona_id]
@@ -256,14 +279,18 @@ class ThreadService:
             "priority DESC, due_at='', due_at, last_touched DESC LIMIT ?",
             tuple(params + [limit]))
         logs = await self._logs([row["id"] for row in rows], 1)
+        responses = await self._latest_responses([row["id"] for row in rows]) if include_responses else {}
         result = []
         for row in rows:
             row["last_note"] = (logs.get(row["id"]) or [{}])[0].get("note", "")
             row["log_count"] = 0
+            if row["id"] in responses:
+                row["latest_response"] = responses[row["id"]]
             result.append(self._public(row, config, dossier_mode="excerpt"))
         return result
 
-    async def get(self, persona_id: str, reference: str) -> dict[str, Any] | None:
+    async def get(self, persona_id: str, reference: str, *,
+                  include_responses: bool = False) -> dict[str, Any] | None:
         identifier = await self.resolve(persona_id, reference, include_deleted=True)
         row = await self._row(persona_id, identifier, include_deleted=True)
         if row is None:
@@ -271,6 +298,10 @@ class ThreadService:
         config = await self.store.get_config(persona_id)
         logs = await self._logs([identifier], 200)
         row["logs"] = logs.get(identifier, [])
+        if include_responses:
+            responses = await self._latest_responses([identifier])
+            if identifier in responses:
+                row["latest_response"] = responses[identifier]
         return self._public(row, config, dossier_mode="full", log_limit=200)
 
     async def add(self, persona_id: str, payload: dict[str, Any], *, actor: str = "bot") -> dict[str, Any]:
@@ -562,7 +593,7 @@ class ThreadService:
             raise KRDError("invalid_thread_response", "Unknown thread response")
         text = _one_line(note, 1000)
         if not text:
-            raise KRDError("thread_response_note_required", "Each response requires a short reason")
+            raise KRDError("thread_response_note_required", "thread_response requires note (a short reason)")
         timestamp = now()
         await self.store.execute(
             "INSERT INTO thread_responses(id,run_id,persona_id,thread_id,response,note,created_at,updated_at) "
@@ -590,12 +621,19 @@ class ThreadService:
                 raise KRDError("invalid_thread_response", "Each thread response must be an object")
             reference = str(entry.get("thread_id", ""))
             identifier = await self.resolve(persona_id, reference)
-            response = str(entry.get("response", ""))
+            response = str(entry.get("response") or entry.get("decision") or "")
             if response not in RESPONSE_VALUES:
-                raise KRDError("invalid_thread_response", "Response must be advance/defer/waiting/no_change")
-            note = _one_line(entry.get("note", ""), limits["log_chars"])
+                raise KRDError(
+                    "invalid_thread_response",
+                    "thread_response requires response=advance/defer/waiting/no_change")
+            note_value = entry.get("note")
+            if not str(note_value or "").strip():
+                note_value = entry.get("reason", "")
+            note = _one_line(note_value, limits["log_chars"])
             if not note:
-                raise KRDError("thread_response_note_required", "Each response requires a short reason")
+                raise KRDError(
+                    "thread_response_note_required",
+                    "thread_response requires note (a short reason)")
             row = await self.store.one("SELECT status FROM threads WHERE id=?", (identifier,))
             if not row:
                 raise KRDError("thread_not_found", "Thread not found")

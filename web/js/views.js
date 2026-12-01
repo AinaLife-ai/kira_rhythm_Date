@@ -1,5 +1,5 @@
-import { fmt } from './store.js?v=1.3.9'
-import { planTemplates, themeTemplates } from './templates.js?v=1.3.9'
+import { fmt } from './store.js?v=1.4.0'
+import { planTemplates, themeTemplates } from './templates.js?v=1.4.0'
 
 const ICON_PATHS = {
   home: ['M3 11.5 12 4l9 7.5', 'M5.5 10.5V20h13v-9.5', 'M9.5 20v-6h5v6'],
@@ -365,6 +365,7 @@ export const ThreadsView = {
           </header>
           <h3>{{ thread.title }}</h3>
           <p class="thread-next"><span>下一步</span>{{ thread.next_step || '还没有写下一步' }}</p>
+          <p v-if="thread.latest_response && (thread.latest_response.note || '').trim()" class="thread-response"><span>上次规划</span>{{ $root.responseLabel(thread.latest_response.response) }} · {{ thread.latest_response.note }}</p>
           <p class="thread-dossier">{{ thread.dossier || '还没有档案；可以在编辑里补充背景、约定细节和边界。' }}</p>
           <div v-if="(thread.done_when || '').trim() || (thread.materials || '').trim() || (thread.constraints || '').trim()" class="thread-brief">
             <p v-if="(thread.done_when || '').trim()"><span>完成</span>{{ thread.done_when }}</p>

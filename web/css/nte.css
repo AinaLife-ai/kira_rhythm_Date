@@ -1115,6 +1115,8 @@ body { background:#08090c; }
 .thread-next { margin:0; color:var(--nte-ink); font-size:11px; line-height:1.5; }
 .thread-next span { display:inline-block; margin-right:7px; color:var(--nte-pink); font:700 8px/1.4 "Arial Narrow",sans-serif; letter-spacing:.1em; text-transform:uppercase; }
 .thread-dossier { margin:0; color:var(--nte-dim); font-size:10px; line-height:1.6; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.thread-response { margin:0; color:var(--nte-faint); font-size:9px; line-height:1.55; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.thread-response span { display:inline-block; margin-right:6px; color:var(--nte-acid); font:700 8px/1.3 "Arial Narrow",sans-serif; letter-spacing:.08em; }
 .thread-meta { display:flex; gap:10px; flex-wrap:wrap; margin-top:auto; padding-top:4px; color:var(--nte-faint); font:700 8px/1.4 "Arial Narrow",monospace; letter-spacing:.04em; }
 .thread-actions { display:flex; gap:6px; flex-wrap:wrap; border-top:1px solid rgba(255,255,255,.08); padding-top:9px; }
 .thread-actions .soft-button, .thread-actions .text-button { padding:6px 9px; font-size:10px; }

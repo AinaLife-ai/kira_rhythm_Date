@@ -90,7 +90,7 @@ class KRDPlugin(ApiMixin, BasePlugin):
 
     @register.tool(
         name="rhythm_update",
-        description="调整日程/DayState/目标/梦与体验。operations[] type: day_state, record_experience, update_item, append_item, delete_item, delete_block, thread_add/touch/update/close/response。update_item 用 item_id + patch/平铺字段（title/intent/instruction/done_when/materials/constraints/schedule/at/start/end/target/interaction/probability）；append_item 用 plan_id/date、block、item/平铺字段（同 update_item）；时间 at 或 start/end（HH:MM[:SS]）。thread_response 仅回应 threads_requiring_response（advance/defer/waiting/no_change + 依据）；threads_reference 不要求。目标层启用时 thread_add 可用 dossier/next_step/done_when/materials/constraints，thread_update 可改同名字段/due_at/priority/status；thread_touch 执行小项带 item_id，可带 next_step。",
+        description="调整日程/DayState/目标/梦与体验。operations[] type: day_state, record_experience, update_item, append_item, delete_item, delete_block, thread_add/touch/update/close/response。update_item 用 item_id + patch/平铺字段（title/intent/instruction/done_when/materials/constraints/schedule/at/start/end/target/interaction/probability）；append_item 用 plan_id/date、block、item/平铺字段（同 update_item）；时间 at 或 start/end（HH:MM[:SS]）。thread_response 用 thread_id+response（advance/defer/waiting/no_change）+note（一句依据），仅回应 threads_requiring_response；threads_reference 不要求。目标层启用时 thread_add 可用 dossier/next_step/done_when/materials/constraints，thread_update 可改同名字段/due_at/priority/status；thread_touch 执行小项带 item_id，可带 next_step。",
         params={"type": "object", "properties": {"operations": {"type": "array", "items": {"type": "object"}}, "reason": {"type": "string"}}, "required": ["operations"]},
     )
     async def rhythm_update(self, event, **kwargs):

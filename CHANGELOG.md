@@ -1,5 +1,12 @@
 # 更新日志
 
+## 1.4.0 · 2026-12-01
+### 修复 / 优化
+- `thread_response` 明确使用 `thread_id + response + note`，同时兼容 `decision`/`reason` 别名；字段错误文案直接指出期望字段，避免模型连续试错。
+- 目标卡片新增只读「上次规划」回应（`latest_response`），独立于 `thread_touch` 打卡，不再混入执行上下文。
+- 规划提示词补充：`thread_response` 的 note 只作本次规划依据，实际进度/next_step 变化用 `thread_touch`/`thread_update` 更新目标。
+- 前端静态资源缓存键升至 `v=1.4.0`。
+
 ## 1.3.9 · 2026-12-01
 ### 功能
 - 小项与目标新增可选任务简报字段：`done_when`（完成/验收标准）、`materials`（文件路径、工具、会话 ID、链接或草稿位置）、`constraints`（边界）。

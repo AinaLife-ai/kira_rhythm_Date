@@ -7,7 +7,7 @@ import pytest_asyncio
 
 from krd.config import (DEFAULT_EXECUTION_PROMPT, DEFAULT_PLANNING_PROMPT, DEFAULT_REVIEW_PROMPT,
                         LEGACY_EXECUTION_PROMPT, LEGACY_PLANNING_PROMPT, LEGACY_REVIEW_PROMPT,
-                        PRIOR_EXECUTION_PROMPT, PRIOR_PLANNING_PROMPT, PRIOR_REVIEW_PROMPT, normalized)
+                        PRIOR_EXECUTION_PROMPT, PRIOR_PLANNING_PROMPT, PRIOR_PLANNING_PROMPT_139, PRIOR_REVIEW_PROMPT, normalized)
 from krd.models import KRDError
 from krd.store import Store
 
@@ -118,6 +118,9 @@ def test_legacy_default_prompts_upgrade_without_touching_custom_text():
     })
     assert prior_planning["planning_prompt"] == DEFAULT_PLANNING_PROMPT
     assert prior_planning["threads"]["execution_excerpt_chars"] == 800
+
+    prior_139 = normalized({"planning_prompt": PRIOR_PLANNING_PROMPT_139})
+    assert prior_139["planning_prompt"] == DEFAULT_PLANNING_PROMPT
 
     custom_excerpt = normalized({"threads": {"execution_excerpt_chars": 400}})
     assert custom_excerpt["threads"]["execution_excerpt_chars"] == 400

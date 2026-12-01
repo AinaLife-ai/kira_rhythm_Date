@@ -190,3 +190,18 @@ def test_task_brief_fields_and_prompt_contract():
     assert "done_when 完成/验收标准" in config
     assert "(item.done_when || '').trim()" in views
     assert "(thread.done_when || '').trim()" in views
+
+def test_thread_response_contract_and_ui():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    config = (ROOT / "krd" / "config.py").read_text(encoding="utf-8")
+    threads = (ROOT / "krd" / "threads.py").read_text(encoding="utf-8")
+    app = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    views = (ROOT / "web" / "js" / "views.js").read_text(encoding="utf-8")
+    css = (ROOT / "web" / "css" / "nte.css").read_text(encoding="utf-8")
+    assert "thread_id+response（advance/defer/waiting/no_change）+note" in main
+    assert "thread_response 的 note 只作本次规划依据" in config
+    assert 'entry.get("decision")' in threads and 'entry.get("reason"' in threads
+    assert "latest_response" in threads
+    assert "latest_response" in views and "thread-response" in views
+    assert "responseLabel(value)" in app
+    assert ".thread-response" in css
