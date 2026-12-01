@@ -15,7 +15,12 @@ DEFAULT_EXECUTION_PROMPT = """这是你自己此前安排的一件生活小项�
 严格遵循 delivery_policy.guidance：它要求安静时仍可调用工具，但最终仅输出 <msg/>；auto 不必把安排变成发言。安静由你的输出实现，插件不会替你改写文本。
 若后续安排确实需要改变，可使用 rhythm_update；如需留下梦或体验，也通过它记录。若上下文有目标/约定且这次推进了它，用 thread_touch 打卡（执行小项时带上 item_id）；如果现实比计划更有意思，跟着现实走，并用 record_experience(kind=deviation) 记下实际发生的事。"""
 
-DEFAULT_REVIEW_PROMPT = """这是一次非强制的生活计划中途检查，不是必须修改或发言的闹钟。请阅读 current_plan、next_item、DayState、最近变化、日历和目标/约定的打卡，判断原有时间与安排是否仍然合适。
+DEFAULT_REVIEW_PROMPT = """这是一次非强制的生活计划中途检查，不是必须修改或发言的闹钟。请阅读 current_plan、next_item、DayState、最近变化、最近体验、日历和目标/约定的打卡，判断原有时间与安排是否仍然合适。
+如果情况已经变化，可用 rhythm_plan 或 rhythm_update 调整；如果仍然合适就保持，不要机械复述日程或报告“检查完成”。若上下文有目标/约定且某条很久没动，可以提一句，但不要为了打卡而打卡。只有确有用户价值时才自然分享当前安排和需要你留意的变化；否则可调用工具，但最终仅输出 <msg/>。本检查不带强制修改要求，遵循当前安静时段和 delivery_policy。"""
+
+# 1.4.0 default. Kept so untouched installations pick up the review-prompt
+# change that adds recent experiences without overwriting custom text.
+PRIOR_REVIEW_PROMPT_140 = """这是一次非强制的生活计划中途检查，不是必须修改或发言的闹钟。请阅读 current_plan、next_item、DayState、最近变化、日历和目标/约定的打卡，判断原有时间与安排是否仍然合适。
 如果情况已经变化，可用 rhythm_plan 或 rhythm_update 调整；如果仍然合适就保持，不要机械复述日程或报告“检查完成”。若上下文有目标/约定且某条很久没动，可以提一句，但不要为了打卡而打卡。只有确有用户价值时才自然分享当前安排和需要你留意的变化；否则可调用工具，但最终仅输出 <msg/>。本检查不带强制修改要求，遵循当前安静时段和 delivery_policy。"""
 
 
@@ -137,8 +142,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "recovery_grace_seconds": 600,
     "history_mode": "notice",
     "inject_day_state": True,
+    "inject_unlinked_experience": True,
     "inject_agenda": True,
     "agenda_max_chars": 2400,
+    "agenda_experience_per_item": 2,
+    "agenda_experience_max_chars": 480,
     "approval_required": False,
     "timezone": "system",
     "blocked_execution_windows": [],
@@ -190,7 +198,8 @@ def migrate_legacy_defaults(config: dict[str, Any]) -> None:
     if isinstance(threads, dict) and threads.get("execution_excerpt_chars") == 300:
         threads["execution_excerpt_chars"] = 800
     review = config.get("planning_review")
-    if isinstance(review, dict) and review.get("prompt") in {LEGACY_REVIEW_PROMPT, PRIOR_REVIEW_PROMPT}:
+    if isinstance(review, dict) and review.get("prompt") in {
+            LEGACY_REVIEW_PROMPT, PRIOR_REVIEW_PROMPT, PRIOR_REVIEW_PROMPT_140}:
         review["prompt"] = DEFAULT_REVIEW_PROMPT
     # The old default 12000 was tuned before recent_plans/threads. Upgrade only
     # the exact old default; a deliberately reduced budget is left untouched.
@@ -281,11 +290,14 @@ def validate_config(config: dict[str, Any]) -> None:
         raise KRDError("invalid_config", "threads.planning_limit must be >= threads.response_limit")
     for key in ("enabled", "auto_plan", "startup_plan", "plan_on_all_triggered", "all_terminal_include_failed",
                 "offline_session_fallback", "allow_exact", "allow_window", "allow_probability",
-                "inject_day_state", "inject_agenda", "approval_required"):
+                "inject_day_state", "inject_unlinked_experience", "inject_agenda", "approval_required"):
         _typed(config, key, bool)
     for key, minimum, maximum in (("modify_window_seconds", 1, 31536000), ("max_change_units", 0, 1000000),
                                   ("history_char_budget", 500, 100000), ("recovery_grace_seconds", 0, 86400),
-                                  ("agenda_max_chars", 300, 12000), ("retention_days", 1, 3650)):
+                                  ("agenda_max_chars", 300, 12000),
+                                  ("agenda_experience_per_item", 0, 5),
+                                  ("agenda_experience_max_chars", 80, 2000),
+                                  ("retention_days", 1, 3650)):
         value = _typed(config, key, int)
         if not minimum <= value <= maximum:
             raise KRDError("invalid_config", f"{key} is outside its permitted range")

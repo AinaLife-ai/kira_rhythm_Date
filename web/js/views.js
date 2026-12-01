@@ -1,5 +1,5 @@
-import { fmt } from './store.js?v=1.4.0'
-import { planTemplates, themeTemplates } from './templates.js?v=1.4.0'
+import { fmt } from './store.js?v=1.5.0'
+import { planTemplates, themeTemplates } from './templates.js?v=1.5.0'
 
 const ICON_PATHS = {
   home: ['M3 11.5 12 4l9 7.5', 'M5.5 10.5V20h13v-9.5', 'M9.5 20v-6h5v6'],
@@ -166,7 +166,7 @@ export const ExperienceList = {
       <div><span class="eyebrow">EXPERIENCE / 私人体感</span><h2>最近体验 / 梦</h2></div>
       <div class="console-actions"><span class="console-count">{{ entries.length }} ENTRIES</span><button class="soft-button" @click="$root.newExperience(date)"><ui-icon name="plus" :size="14" /> 记录体验</button></div>
     </div>
-    <p class="field-hint">记录执行时的梦、阅读感受或实际偏离；这里只查看和编辑，不进入普通聊天上下文。</p>
+    <p class="field-hint">记录执行时的梦、阅读感受或实际偏离；开启对应设置后，关联到小项的摘要会贴在普通聊天 Agenda 的小项下，未关联的作为 DayState 一行显示，完整内容仍按需查看。</p>
     <div v-if="!entries.length" class="empty-inline">这一天还没有体验记录，可以手动补一条。</div>
     <div v-else class="experience-list">
       <article v-for="entry in entries" :key="entry.id" class="experience-item">
@@ -174,6 +174,7 @@ export const ExperienceList = {
           <span class="experience-kind">{{ $root.experienceKindLabel(entry.kind) }}</span>
           <time>{{ $root.fmt.date(entry.created_at) }}</time>
           <span v-if="entry.item_id" class="experience-source">来自小项 · {{ $root.itemTitle(entry.item_id) }}</span>
+          <span v-else class="experience-source">未关联小项</span>
           <span class="experience-actions"><button class="text-button muted" @click="$root.editExperience(entry)">编辑</button><button class="text-button danger" @click="$root.deleteExperience(entry)">删除</button></span>
         </header>
         <p>{{ entry.content }}</p>
@@ -679,13 +680,16 @@ export const SettingsView = {
           <label class="switch-row"><span>随机时间窗<small>允许在一个时间段内随机。</small></span><input type="checkbox" v-model="$root.draft.allow_window"></label>
           <label class="switch-row"><span>概率触发<small>允许按概率自然发生或跳过。</small></span><input type="checkbox" v-model="$root.draft.allow_probability"></label>
           <label class="switch-row"><span>普通聊天附带当前生活状态<small>发送状态、天气和待办。</small></span><input type="checkbox" v-model="$root.draft.inject_day_state"></label>
+          <label class="switch-row"><span>附带未关联体验<small>今日最新一条未关联小项的体验摘要；完整内容仍按需查询。</small></span><input type="checkbox" v-model="$root.draft.inject_unlinked_experience"></label>
         </div>
         <p class="field-hint">自动规划：到点自动安排；全项触发后再规划：当天事项都结束后再给一次规划机会；精确时间 / 随机时间窗 / 概率触发：允许 bot 使用的时间与随机方式。普通聊天附带当前生活状态：控制下面的状态、天气和待办是否进入普通聊天。</p>
         <div class="settings-subsection">
-          <h3>普通聊天里的待办清单</h3>
-          <p class="field-hint">“普通聊天附带当前生活状态”是总开关；这里单独控制是否附带待办清单，以及清单最多占多少字。清单太长会截断，bot 仍可用 rhythm_view 查看完整计划。</p>
+          <h3>普通聊天里的待办与体验</h3>
+          <p class="field-hint">“普通聊天附带当前生活状态”是总开关；这里单独控制是否附带待办清单，以及清单和关联体验最多占多少字。清单太长会截断，bot 仍可用 rhythm_view 查看完整计划与体验全文。</p>
           <div class="switch-grid"><label class="switch-row"><span>普通聊天附带待办清单<small>只控制待办清单；上面的总开关关闭时无效。</small></span><input type="checkbox" v-model="$root.draft.inject_agenda"></label></div>
           <label class="full-field"><span>待办清单最多字符数</span><small>数值越小越省 token；默认 2400，推荐 1200 到 3000。仅在上面的开关开启时生效。</small><input type="number" min="300" max="12000" step="100" v-model.number="$root.draft.agenda_max_chars"></label>
+          <label class="full-field"><span>每个小项最多显示体验条数</span><small>默认 2；0 为关闭。只显示关联到该小项的体验，摘要每条 80 字。</small><input type="number" min="0" max="5" step="1" v-model.number="$root.draft.agenda_experience_per_item"></label>
+          <label class="full-field"><span>体验摘要总字符预算</span><small>默认 480；超出时先裁体验、不裁日程，完整内容仍可用 rhythm_view 查看。</small><input type="number" min="80" max="2000" step="20" v-model.number="$root.draft.agenda_experience_max_chars"></label>
         </div>
         <label class="full-field"><span>历史模式</span><small>普通聊天里保留多少过程提示；不确定就选“系统短标记（推荐）”。</small><select v-model="$root.draft.history_mode"><option value="notice">系统短标记（推荐）</option><option value="full">额外保留提示词模板</option><option value="none">完全不写入聊天历史</option></select></label>
         <label class="full-field"><span>全部小项结束后的规划会话</span><select v-model="$root.draft.all_triggered_target_mode"><option value="planning_pool">规划起始池（默认）</option><option value="last_session">最后一个实际完成的会话</option></select><small class="field-hint">推荐保持规划池。只有希望 bot 在刚完成对话的地方继续规划时，才选择“最后实际完成的会话”。</small></label>

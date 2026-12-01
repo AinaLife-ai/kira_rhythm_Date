@@ -199,8 +199,8 @@ class ApiMixin:
     @register.api(method="POST", path="/v1/experiences")
     async def api_add_experience(self, payload: dict, persona: str = ""):
         persona_id = await self._persona(persona)
-        day = payload.get("date") or await self.runtime.plans.current_date(persona_id)
-        result = await self._call(self.runtime.plans.record_experience, persona_id, day,
+        result = await self._call(self.runtime.plans.record_experience, persona_id,
+                                  payload.get("date") or None,
                                   str(payload.get("content", "")), kind=payload.get("kind", "note"),
                                   item_id=payload.get("item_id", ""))
         await self._notify("data_changed", persona_id, source="experience")

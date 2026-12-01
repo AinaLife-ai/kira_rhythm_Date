@@ -98,7 +98,7 @@ class KRDPlugin(ApiMixin, BasePlugin):
 
     @register.tool(
         name="rhythm_view",
-        description="按需查看当前日型、DayState、本组、计划、历史、diff、预算、目标/约定或私有体验。",
+        description="按需查看当前日型、DayState、本组、计划、历史、diff、预算、目标/约定或私有体验；today/current/day 含体验摘要，experiences 取全文（item_id 支持短 ID）。",
         params={"type": "object", "properties": {"scope": {"type": "string", "enum": ["calendar", "current", "today", "block", "day", "range", "history", "diff", "quota", "experiences", "threads", "thread"], "default": "current"}, "date": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"}, "plan_id": {"type": "string"}, "item_id": {"type": "string"}, "thread_id": {"type": "string"}, "status": {"type": "string", "enum": ["open", "paused", "done", "dropped", "deleted"]}, "kind": {"type": "string", "enum": ["goal", "promise", "project", "habit", "open_loop", "mystery"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}},
     )
     async def rhythm_view(self, event, **kwargs):

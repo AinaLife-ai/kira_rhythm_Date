@@ -613,17 +613,28 @@ class PlanService:
              merged["current_activity"], merged["current_note"], revision, actor, now()))
         return await self.day_state(persona_id, day)
 
-    async def record_experience(self, persona_id: str, day: str, content: str, *, kind: str = "note", item_id: str = "") -> dict[str, Any]:
-        day = parse_date(day).isoformat()
+    async def record_experience(self, persona_id: str, day: str | None, content: str, *,
+                                kind: str = "note", item_id: str = "") -> dict[str, Any]:
+        content = str(content or "")
+        day = str(day or "").strip() or None
         if not content.strip() or len(content) > 8000:
             raise KRDError("invalid_experience", "record_experience requires content (non-empty, <=8000 chars)")
+        item_id = str(item_id or "").strip()
+        owner = None
         if item_id:
             item_id = await self.resolve_item_id(persona_id, item_id)
             owner = await self.store.one(
-                "SELECT p.persona_id FROM items i JOIN plans p ON p.id=i.plan_id WHERE i.id=?", (item_id,))
+                "SELECT p.persona_id, p.date FROM items i JOIN plans p ON p.id=i.plan_id WHERE i.id=?",
+                (item_id,))
             if not owner or owner["persona_id"] != persona_id:
                 raise KRDError("not_found", "Experience item not found in this persona")
-        kind = str(kind)[:40]
+        # An experience recorded from an item belongs to that item's plan day,
+        # not to the wall-clock day that happened to be current at write time.
+        # This keeps cross-midnight dreams attached to the correct agenda.
+        if not day:
+            day = owner["date"] if owner else await self.current_date(persona_id)
+        day = parse_date(str(day)).isoformat()
+        kind = str(kind or "note")[:40]
         identifier = new_id("exp")
         await self.store.execute(
             "INSERT INTO experiences(id,persona_id,date,item_id,kind,content,created_at) VALUES(?,?,?,?,?,?,?)",

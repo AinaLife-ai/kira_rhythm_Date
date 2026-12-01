@@ -45,8 +45,14 @@ def test_settings_draft_normalizes_preview_and_partial_config():
     fixture = (ROOT / "tests" / "web_fixture.js").read_text(encoding="utf-8")
     assert "calendar_context: { holiday: true" in app
     assert "this.draft.inject_agenda ??= true" in app
+    assert "this.draft.inject_unlinked_experience ??= true" in app
+    assert "this.draft.agenda_experience_per_item ??= 2" in app
+    assert "this.draft.agenda_experience_max_chars ??= 480" in app
     assert "普通聊天附带待办清单" in views
     assert "待办清单最多字符数" in views
+    assert "附带未关联体验" in views
+    assert "每个小项最多显示体验条数" in views
+    assert "agenda_experience_per_item" in fixture
     assert "calendar_context" in fixture
 
 def test_bottom_nav_uses_six_columns_without_wrapping():

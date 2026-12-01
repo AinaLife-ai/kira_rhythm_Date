@@ -1,5 +1,16 @@
 # 更新日志
 
+## 1.5.0 · 2026-12-01
+### 功能
+- 普通聊天 `[KRD Agenda]` 支持把关联到小项的体验摘要贴在对应小项下；每个小项默认显示 2 条（可在设置调整为 0–5），每条 80 字，超出显示 `(+N more experiences)`。
+- 新增 `agenda_experience_max_chars`（默认 480）体验摘要总预算；裁剪时先裁体验、不裁日程，完整内容仍用 `rhythm_view(scope="experiences")` 查看。
+- 新增 `inject_unlinked_experience`（默认开启）：没有关联小项的体验，在 `[KRD DayState]` 显示今天最新一条摘要和 `(+N)`，不会混入 Agenda。
+- 执行小项写 `record_experience` 时自动补当前 `item_id`；有 item_id 且未指定日期时自动使用该小项所属计划的日期，跨午夜也不会挂错天。
+- `rhythm_view` 的 `today/current/day` 增加体验摘要（最多 5 条，80 字）；`scope="experiences"` 仍返回全文，并支持短 `item_id`。
+- `review_prompt` 增加 `recent_experiences`（当天最多 5 条摘要），中途检查可以看到当天体验；默认 review 提示词同步更新，旧默认值自动迁移，自定义提示词不动。
+- 前端体验面板新增「未关联小项」标签；设置页新增未关联体验开关、每项体验条数与体验摘要总预算。
+- 前端静态资源缓存键升至 `v=1.5.0`。
+
 ## 1.4.0 · 2026-12-01
 ### 修复 / 优化
 - `thread_response` 明确使用 `thread_id + response + note`，同时兼容 `decision`/`reason` 别名；字段错误文案直接指出期望字段，避免模型连续试错。

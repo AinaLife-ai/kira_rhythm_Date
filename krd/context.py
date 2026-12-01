@@ -10,6 +10,9 @@ from .store import Store, dumps, loads
 from .timeutils import in_active_windows, timezone
 from .llm_format import prepare_llm_payload
 
+EXPERIENCE_SUMMARY_CHARS = 80
+EXPERIENCE_DIGEST_LIMIT = 5
+
 
 class ContextBuilder:
     def __init__(self, store: Store, plans: PlanService, weather=None, host_timezone=None, threads=None):
@@ -192,7 +195,10 @@ class ContextBuilder:
         return False
 
     def _agenda_text(self, plan: dict[str, Any] | None, day: str, tz_name: str,
-                     current_sid: str | None = None) -> str:
+                     current_sid: str | None = None,
+                     experiences: dict[str, list[dict[str, Any]]] | None = None,
+                     per_item: int = 2, experience_budget: int = 480,
+                     max_chars: int = 2400) -> str:
         if not plan:
             return ""
         items = self._plan_items(plan)
@@ -205,6 +211,9 @@ class ContextBuilder:
         if cross_day:
             lines.append(f"date: {day}")
         lines.extend((f"rev: {plan.get('revision', 0)}", f"progress: {done}/{len(active_items)}"))
+        experience_used = 0
+        experience_skipped = 0
+        per_item = max(0, min(5, int(per_item)))
         for block in plan.get("blocks", []):
             block_items = [item for item in block.get("items", []) if item.get("state") != "deleted"]
             if not block_items:
@@ -218,6 +227,8 @@ class ContextBuilder:
                 if item_day and item_day != day:
                     when = f"{item_day} {when}".strip()
                 title = str(item.get("title") or "untitled")
+                rows = (experiences or {}).get(str(item.get("id") or ""), [])
+                has_experiences = bool(rows) and per_item > 0
                 suffix = ""
                 if state in {"scheduled", "queued"}:
                     suffix += f" #{self._short_item_id(item.get('id', ''))}"
@@ -226,7 +237,33 @@ class ContextBuilder:
                         suffix += f" -> {target}"
                 elif state == "cancelled":
                     suffix += f" #{self._short_item_id(item.get('id', ''))} (cancelled)"
+                elif has_experiences:
+                    # Completed items normally omit their short id. Keep it when
+                    # an experience is attached so the model can query the full
+                    # record with rhythm_view(item_id=...).
+                    suffix += f" #{self._short_item_id(item.get('id', ''))}"
                 lines.append(f"{mark} {when} {title}{suffix}".strip())
+                if not has_experiences:
+                    continue
+                shown = 0
+                for row in rows:
+                    if shown >= per_item:
+                        break
+                    line = f"  exp: {row.get('kind') or 'note'} · {row.get('summary') or ''}"
+                    addition = len(line) + 1
+                    if experience_used + addition > experience_budget:
+                        break
+                    if len("\n".join(lines)) + addition > max_chars:
+                        break
+                    lines.append(line)
+                    experience_used += addition
+                    shown += 1
+                if len(rows) > shown:
+                    experience_skipped += len(rows) - shown
+        if experience_skipped:
+            marker = f"(+{experience_skipped} more experiences)"
+            if len("\n".join(lines)) + 1 + len(marker) <= max_chars:
+                lines.append(marker)
         return "\n".join(lines)
 
     def _weather_text(self, weather: dict[str, Any] | None) -> str:
@@ -280,6 +317,10 @@ class ContextBuilder:
             value = state.get(f"current_{key}")
             if value:
                 lines.append(f"{key}: {value}")
+        if base_config.get("inject_unlinked_experience", True):
+            unlinked = await self._unlinked_experience_line(persona_id, day)
+            if unlinked:
+                lines.append(unlinked)
         limits = self._limits(effective, plan)
         lines.append(f"daily_limits: {limits['min_items']}–{limits['max_items']} items, planned {limits['planned_items']}")
         if next_item:
@@ -312,7 +353,18 @@ class ContextBuilder:
         agenda_text = ""
         if base_config.get("inject_agenda", True):
             agenda_limit = int(base_config.get("agenda_max_chars", 2400))
-            agenda_text = self._bounded(self._agenda_text(plan, day, tz_name, current_sid), agenda_limit)
+            per_item = int(base_config.get("agenda_experience_per_item", 2))
+            experience_budget = int(base_config.get("agenda_experience_max_chars", 480))
+            agenda_experiences = {}
+            if plan and per_item > 0:
+                item_ids = [str(item.get("id") or "") for block in plan.get("blocks", [])
+                            for item in block.get("items", []) if item.get("state") != "deleted"]
+                agenda_experiences = await self._agenda_experiences(
+                    persona_id, str(plan.get("date") or day), item_ids)
+            agenda_text = self._bounded(self._agenda_text(
+                plan, day, tz_name, current_sid, experiences=agenda_experiences,
+                per_item=per_item, experience_budget=experience_budget,
+                max_chars=agenda_limit), agenda_limit)
         try:
             thread_text = await self.threads.chat_block(persona_id, base_config) if self.threads else ""
         except Exception:
@@ -501,6 +553,7 @@ class ContextBuilder:
         recent_changes = await self.plans.recent_changes(persona_id, target_date, 3, meaningful_only=True)
         if not plan:
             context = {"status": "plan_missing", "recent_changes": self._compact_changes(recent_changes),
+                       "recent_experiences": await self.experience_digest(persona_id, target_date),
                        "instruction": "仅在确有必要时创建计划；不要因为一次检查而无条件新建。"}
             return "[KRD review context · request only]\n" + self._bounded(context, 1200)
         base_config = await self.store.get_config(persona_id)
@@ -536,6 +589,7 @@ class ContextBuilder:
             "weather": weather,
             "recent_diff": await self.plans.revisions(plan["id"], effective["diff_revisions"], persona_id),
             "recent_changes": self._compact_changes(recent_changes),
+            "recent_experiences": await self.experience_digest(persona_id, target_date),
             "threads": await self._review_threads(persona_id, effective),
             "unanswered_threads": await self._unanswered_threads(persona_id, effective),
             "delivery_policy": {"quiet_now": quiet_now, "enforcement": "prompt_only",
@@ -669,6 +723,74 @@ class ContextBuilder:
             return await self.threads.execution_payload(persona_id, thread_id, config)
         except Exception:
             return None
+
+    @staticmethod
+    def _experience_summary(content: Any, chars: int = EXPERIENCE_SUMMARY_CHARS) -> str:
+        text = " ".join(str(content or "").split())
+        if len(text) <= chars:
+            return text
+        return text[: max(1, chars - 1)].rstrip() + "…"
+
+    async def experience_digest(self, persona_id: str, day: str,
+                                limit: int = EXPERIENCE_DIGEST_LIMIT,
+                                chars: int = EXPERIENCE_SUMMARY_CHARS) -> list[dict[str, Any]]:
+        """Compact, LLM-facing experience rows; never returns full content."""
+        limit = max(1, min(20, int(limit)))
+        rows = await self.store.all(
+            "SELECT e.id, e.item_id, e.kind, e.content, e.created_at, i.title AS item_title "
+            "FROM experiences e LEFT JOIN items i ON i.id=e.item_id "
+            "WHERE e.persona_id=? AND e.date=? ORDER BY e.created_at DESC LIMIT ?",
+            (persona_id, day, limit))
+        result = []
+        for row in rows:
+            item_id = str(row.get("item_id") or "")
+            result.append({
+                "id": row.get("id", ""),
+                "item_id": self._short_item_id(item_id) if item_id else "",
+                "item": self._experience_summary(row.get("item_title"), 60),
+                "kind": row.get("kind") or "note",
+                "summary": self._experience_summary(row.get("content"), chars),
+                "created_at": row.get("created_at"),
+            })
+        return result
+
+    async def _agenda_experiences(self, persona_id: str, day: str,
+                                  item_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+        ids = {str(value) for value in item_ids if value}
+        if not ids:
+            return {}
+        # Use the (persona_id, date, created_at) index, then filter the
+        # plan's items in memory. This avoids an item_id scan over all history.
+        rows = await self.store.all(
+            "SELECT item_id, kind, content FROM experiences "
+            "WHERE persona_id=? AND date=? ORDER BY created_at DESC",
+            (persona_id, day))
+        result: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            item_id = str(row.get("item_id") or "")
+            if not item_id or item_id not in ids:
+                continue
+            result.setdefault(item_id, []).append({
+                "kind": row.get("kind") or "note",
+                "summary": self._experience_summary(row.get("content")),
+            })
+        return result
+
+    async def _unlinked_experience_line(self, persona_id: str, day: str,
+                                         chars: int = EXPERIENCE_SUMMARY_CHARS) -> str:
+        row = await self.store.one(
+            "SELECT kind, content, (SELECT COUNT(*) FROM experiences e2 "
+            "WHERE e2.persona_id=? AND e2.date=? AND e2.item_id='') AS total "
+            "FROM experiences WHERE persona_id=? AND date=? AND item_id='' "
+            "ORDER BY created_at DESC LIMIT 1",
+            (persona_id, day, persona_id, day))
+        if not row:
+            return ""
+        line = f"exp: {row.get('kind') or 'note'} · {self._experience_summary(row.get('content'), chars)}"
+        total = int(row.get("total") or 1)
+        if total > 1:
+            line += f" (+{total - 1})"
+        return line
 
     async def _day_so_far(self, persona_id: str, plan: dict[str, Any]) -> dict[str, Any]:
         done = [item.get("title", "") for block in plan.get("blocks", []) for item in block.get("items", [])
@@ -949,6 +1071,16 @@ class ContextBuilder:
                 return True
             return False
 
+        def trim_experiences() -> bool:
+            experiences = payload.get("recent_experiences")
+            if isinstance(experiences, list) and experiences:
+                experiences.pop()
+                if not experiences:
+                    payload.pop("recent_experiences", None)
+                payload["truncated"] = True
+                return True
+            return False
+
         def trim_unfinished() -> bool:
             unfinished = payload.get("unfinished")
             if isinstance(unfinished, list) and unfinished:
@@ -973,14 +1105,14 @@ class ContextBuilder:
                 return True
             return False
 
-        reducers = [trim_diff, trim_siblings, trim_digest, trim_outcomes,
+        reducers = [trim_diff, trim_siblings, trim_digest, trim_outcomes, trim_experiences,
                     trim_unfinished, trim_future, trim_aux_context, trim_calendar,
                     trim_full, trim_linked_threads, trim_item_thread, trim_threads]
         for reducer in reducers:
             while reducer():
                 if len(text()) <= limit:
                     return text()
-        for key in ("recent_pattern", "weather", "recent_changes", "today_changes", "future_plans",
+        for key in ("recent_pattern", "weather", "recent_changes", "recent_experiences", "today_changes", "future_plans",
                     "unfinished", "recent_outcomes", "recent_diff", "siblings",
                     "thread_untouched", "unanswered_threads"):
             if key in payload:
