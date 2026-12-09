@@ -58,6 +58,24 @@ async def test_revision_rename_and_move_keep_identity(runtime):
     assert len(rows) == 2 and all(row["state"] == "scheduled" for row in rows)
 
 @pytest.mark.asyncio
+async def test_multi_occurrence_window_resubmission_reuses_ids_and_times(runtime):
+    schedule = {"type": "window", "start": "13:00", "end": "13:30",
+                "window_mode": "interval_random", "occurrences": 3, "interval_seconds": [300, 600]}
+    payload = {"date": day(), "title": "T", "blocks": [{"title": "B", "items": [
+        {"title": "喝水", "schedule": schedule, "target": "qq:dm:10001"},
+        {"title": "看直播", "schedule": {"type": "exact", "at": "23:40"}, "target": "qq:dm:10001"}]}]}
+    first = await create(runtime, payload)
+    before = sorted(item["scheduled_at"] for item in first["plan"]["blocks"][0]["items"]
+                    if item["title"] == "喝水")
+    second = await create(runtime, payload, revision=1)
+    items = second["plan"]["blocks"][0]["items"]
+    after = sorted(item["scheduled_at"] for item in items if item["title"] == "喝水")
+    assert second["no_change"] is True and second["diff"] == []
+    assert len(items) == 4 and before == after
+    assert len({item["id"] for item in items}) == 4
+
+
+@pytest.mark.asyncio
 async def test_ambiguous_duplicate_titles_are_not_merged(runtime):
     await create(runtime)
     payload = {"date": day(), "title": "T", "blocks": [{"title": "B", "items": [

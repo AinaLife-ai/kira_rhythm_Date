@@ -243,11 +243,46 @@ class PlanService:
             signature = json.dumps(self._schedule_of(raw_item), sort_keys=True, ensure_ascii=False)
             schedule_counts[signature] = schedule_counts.get(signature, 0) + 1
         used: set[str] = set()
+        # Multi-occurrence windows share one schedule dict, so title+schedule
+        # cannot tell the occurrences apart. Pair equal-sized groups in
+        # scheduled order before falling back to per-item matching.
+        grouped_incoming: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for raw_item in incoming:
+            key = self._title_key(raw_item.get("title"))
+            signature = json.dumps(self._schedule_of(raw_item), sort_keys=True, ensure_ascii=False)
+            grouped_incoming.setdefault((key, signature), []).append(raw_item)
+        grouped_candidates: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for candidate in candidates:
+            key = self._title_key(candidate.get("title"))
+            signature = json.dumps(candidate.get("schedule") or {}, sort_keys=True, ensure_ascii=False)
+            grouped_candidates.setdefault((key, signature), []).append(candidate)
+        for group_key, raws in grouped_incoming.items():
+            olds = grouped_candidates.get(group_key) or []
+            if not group_key[0] or len(raws) < 2 or len(olds) != len(raws):
+                continue
+            for raw_item, old_item in zip(raws, sorted(olds, key=lambda item: item.get("scheduled_at", 0))):
+                if old_item["id"] in used or str(raw_item.get("id") or "").strip():
+                    continue
+                raw_item["id"] = old_item["id"]
+                used.add(old_item["id"])
+        for raw_item in incoming:
+            if str(raw_item.get("id") or "").strip():
+                continue
             key = self._title_key(raw_item.get("title"))
             if not key:
                 continue
             schedule = self._schedule_of(raw_item)
+            occurrences = int(schedule.get("occurrences", 1) or 1)
+            if occurrences > 1 and schedule.get("type") == "window":
+                matches = [item for item in candidates if item["id"] not in used
+                           and self._title_key(item.get("title")) == key
+                           and item.get("schedule") == schedule]
+                if len(matches) == occurrences:
+                    adopted = [item["id"] for item in
+                               sorted(matches, key=lambda item: item.get("scheduled_at", 0))]
+                    raw_item["_adopted_ids"] = adopted
+                    used.update(adopted)
+                    continue
             exact = [item for item in candidates if item["id"] not in used
                      and self._title_key(item.get("title")) == key
                      and item.get("schedule") == schedule]
@@ -295,6 +330,11 @@ class PlanService:
                     break
         if not isinstance(raw_blocks, list):
             raise KRDError("invalid_plan", "blocks must be a list")
+        for raw_block in raw_blocks:
+            if isinstance(raw_block, dict):
+                for raw_item in raw_block.get("items", []) or []:
+                    if isinstance(raw_item, dict):
+                        raw_item.pop("_adopted_ids", None)
         if previous_by_id:
             self._adopt_item_identities(raw_blocks, previous_by_id)
         execution_options = None
@@ -336,7 +376,14 @@ class PlanService:
                     raise KRDError("invalid_item", "Item ID is too long")
                 if supplied_id and previous_by_id:
                     supplied_id = self._resolve_plan_item_id(supplied_id, previous_by_id)
+                adopted_ids = [str(value) for value in (raw_item.get("_adopted_ids") or [])
+                               if str(value) in previous_by_id]
                 previous = previous_by_id.get(supplied_id)
+                if adopted_ids:
+                    previous = previous_by_id[adopted_ids[0]]
+                    supplied_id = adopted_ids[0]
+                    if not all(schedule == previous_by_id[value].get("schedule") for value in adopted_ids):
+                        adopted_ids = []
                 schedule_unchanged = bool(previous and schedule == previous.get("schedule"))
                 kind = schedule.get("type", "exact")
                 if kind == "exact" and not schedule.get("at"):
@@ -350,7 +397,8 @@ class PlanService:
                 if schedule_unchanged:
                     # A revision is not a new random draw. This also permits an
                     # unrelated edit after the original wall time has passed.
-                    timestamps = [float(previous["scheduled_at"])]
+                    timestamps = ([float(previous_by_id[value]["scheduled_at"]) for value in adopted_ids]
+                                  if adopted_ids else [float(previous["scheduled_at"])])
                 elif kind == "exact":
                     timestamps = [to_utc(day, schedule.get("at"), tz_name)]
                 elif kind == "window":
@@ -392,7 +440,8 @@ class PlanService:
                 series_id = (previous.get("series_id", "") if schedule_unchanged else
                              raw_item.get("series_id") or (new_id("ser") if len(timestamps) > 1 else ""))
                 for occurrence, timestamp in enumerate(timestamps):
-                    identifier = supplied_id if supplied_id and occurrence == 0 else new_id("itm")
+                    identifier = (adopted_ids[occurrence] if occurrence < len(adopted_ids)
+                                  else supplied_id if supplied_id and occurrence == 0 else new_id("itm"))
                     item = {
                         "id": identifier, "series_id": series_id,
                         "title": str(raw_item.get("title", "未命名生活小项"))[:160],

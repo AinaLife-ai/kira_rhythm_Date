@@ -57,7 +57,7 @@ def run(framework: Path, plugin_root: Path):
             session_manager.resolve_session = SessionManager.resolve_session.__get__(session_manager)
         services = make_workflow_context(
             config=config, session_manager=session_manager,
-            provider_mgr=SimpleNamespace(get_default_llm=lambda: model),
+            provider_mgr=SimpleNamespace(get_default_llm=lambda **_: model),
             prompt_manager=SimpleNamespace(get_agent_prompt=AsyncMock(return_value=[])),
             skills_manager=SimpleNamespace(skills_info=[]),
             mcp_manager=SimpleNamespace(get_tool_server_map=dict),
