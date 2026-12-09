@@ -140,6 +140,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "diff_revisions": 2,
     "recovery_grace_seconds": 600,
+    "defer_offline_items": True,
     "history_mode": "notice",
     "inject_day_state": True,
     "inject_unlinked_experience": True,
@@ -290,7 +291,8 @@ def validate_config(config: dict[str, Any]) -> None:
         raise KRDError("invalid_config", "threads.planning_limit must be >= threads.response_limit")
     for key in ("enabled", "auto_plan", "startup_plan", "plan_on_all_triggered", "all_terminal_include_failed",
                 "offline_session_fallback", "allow_exact", "allow_window", "allow_probability",
-                "inject_day_state", "inject_unlinked_experience", "inject_agenda", "approval_required"):
+                "inject_day_state", "inject_unlinked_experience", "inject_agenda",
+                "defer_offline_items", "approval_required"):
         _typed(config, key, bool)
     for key, minimum, maximum in (("modify_window_seconds", 1, 31536000), ("max_change_units", 0, 1000000),
                                   ("history_char_budget", 500, 100000), ("recovery_grace_seconds", 0, 86400),

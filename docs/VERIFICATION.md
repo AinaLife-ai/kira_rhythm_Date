@@ -1,5 +1,15 @@
 # KRD 验证记录
 
+## 1.6.0 修订幂等与离线补跑审计（2026-12-09）
+
+- 258 pytest × 4 框架（KiraAI 3.1.2 / 3.2.0-beta.1 / 3.3.0 / 3.4.0）全部通过。
+- 4 组 framework smoke、真实 IM 工作流 E2E、HTTP API integration 全部通过（routes 45、tools 3、API 50）。
+- 无 id 修订：同名同时段项继承原 id，diff 为空时不重写小项；改名/改时间仍保留身份；同标题多条不误合并；终态项不继承；`queued/running` 不被取消。
+- `plan_revisions.source_run_id` 写入验证；`no_change` 版本仍可见；`merge` 模式返回 `invalid_mode`。
+- 离线补跑：适配器离线时小项保持 `scheduled` 且不产生 run；超过 `recovery_grace_seconds` 记 `missed`；手动运行返回 `adapter_offline` 且不杀项。
+- 性能：372 个待触发项的 `next_due` 约 3.7 ms；100 项压力审计通过。
+- 浏览器实机：设置页「适配器离线时等待补跑」开关、迟到上限说明、变化页「无实际变化」标签均正常渲染，无 console error。
+
 ## 1.5.0 体验上下文追加审计（2026-12-01）
 
 - 244 pytest × 4 框架：KiraAI 3.1.2 / 3.2.0-beta.1 / 3.3.0 / 3.4.0，全部通过。

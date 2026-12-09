@@ -78,10 +78,10 @@ class KRDPlugin(ApiMixin, BasePlugin):
 
     @register.tool(
         name="rhythm_plan",
-        description="创建/修订生活计划。plans:[{date,title,items:[...]}]；items 扁平，block 为分组名（同名归组），时间 at 或 start/end（HH:MM[:SS]），不嵌套 schedule；用户指定日期/规划 focus.date 优先。修订已有计划时 plans[].expected_revision=current_plan.revision；沿用 items[].id（8 位短 ID）可保留小项身份。上下文有 threads_requiring_response 时必须先逐条回应，只有 threads_reference 时不要求；reject 缺回应会拒绝，warn 只警告。",
+        description="创建/修订生活计划。plans:[{date,title,items:[...]}]；items 扁平，block 为分组名（同名归组），时间 at 或 start/end（HH:MM[:SS]），不嵌套 schedule。修订是全量替换：带 plans[].expected_revision=current_plan.revision，必须沿用 items[].id；省略 id 不保证保留身份，同轮勿重复提交。有 threads_requiring_response 必须先逐条回应；只有 threads_reference 不要求；reject 拒绝，warn 仅警告。",
         params={"type": "object", "properties": {
             "plans": {"type": "array", "items": PLAN_SCHEMA, "minItems": 1, "maxItems": 31},
-            "mode": {"type": "string", "enum": ["create", "create_missing", "revise", "merge", "replace"], "default": "revise"},
+            "mode": {"type": "string", "enum": ["create", "create_missing", "revise", "replace"], "default": "revise"},
             "reason": {"type": "string"}
         }, "required": ["plans"], "description": "使用 plans 数组；每个计划使用扁平 items[]，不要嵌套 blocks 或 schedule。"},
     )

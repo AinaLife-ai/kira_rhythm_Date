@@ -32,7 +32,7 @@ const config = {
   default_probability: 1, min_probability: .2, session_access: { mode: 'allow_list', sessions: ['qq:dm:10001', 'qq:dm:99999'] }, offline_session_fallback: true,
   planning_pool: { sessions: [], strategy: 'pure_random' }, execution_pool: { sessions: [], strategy: 'pure_random' },
   modify_window_seconds: 86400, max_change_units: 0, history_days: 3, history_char_budget: 16000, diff_revisions: 2,
-  recovery_grace_seconds: 600, history_mode: 'notice', inject_day_state: true, inject_unlinked_experience: true, inject_agenda: true, agenda_max_chars: 2400, agenda_experience_per_item: 2, agenda_experience_max_chars: 480, approval_required: false, timezone: 'system',
+  recovery_grace_seconds: 600, defer_offline_items: true, history_mode: 'notice', inject_day_state: true, inject_unlinked_experience: true, inject_agenda: true, agenda_max_chars: 2400, agenda_experience_per_item: 2, agenda_experience_max_chars: 480, approval_required: false, timezone: 'system',
   blocked_execution_windows: [], quiet_delivery_windows: [{ start: '23:30', end: '07:00' }], required_coverage_windows: [],
   planning_prompt: '根据日型、天气与最近生活规划接下来的一天。', execution_prompt: '自然行动，也可保持安静。',
   calendar_context: { holiday: true, adjusted_workday: true, festivals: true, solar_terms: true }, calendar_display: { holiday: true, adjusted_workday: true, festivals: true, solar_terms: true, lunar_date: true },

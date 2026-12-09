@@ -117,7 +117,9 @@ async def rhythm_plan(event, plan: dict | None = None, plans: list[dict] | None 
                     "hint": "顶层 title/overview/planned_appearance/planned_mood 仅适用于单日计划；"
                             "多日计划请写进各自的 plans[] 条目。",
                 })
-        results = await runtime.plans.apply_many(persona_id, payloads, actor="bot", mode=mode, reason=reason)
+        results = await runtime.plans.apply_many(
+            persona_id, payloads, actor="bot", mode=mode, reason=reason,
+            run_id=planning_meta["run_id"] if planning_meta else "")
         if planning_meta and runtime.threads is not None:
             try:
                 advances = await runtime.store.all(
@@ -144,8 +146,14 @@ async def rhythm_plan(event, plan: dict | None = None, plans: list[dict] | None 
                     except Exception:
                         pass
         await runtime.broadcast("plan_changed", {"persona_id": persona_id, "days": [r["plan"]["date"] for r in results]})
+        for result in results:
+            warnings.extend(result.get("warnings") or [])
         payload = {"ok": True, "days": [{"plan_id": r["plan"]["id"], "date": r["plan"]["date"], "revision": r["revision"],
-                                          "diff": r["diff"], "change_units": r["change_units"]} for r in results]}
+                                          "diff": r["diff"], "change_units": r["change_units"],
+                                          "no_change": bool(r.get("no_change"))} for r in results]}
+        if results and all(r.get("no_change") for r in results):
+            payload["no_change"] = True
+            payload["hint"] = "计划没有实际变化，未修改任何小项；不要重复提交同一份计划。"
         if warnings:
             payload["warnings"] = warnings
         tz_name = runtime.plans.policy.timezone_name(cfg)

@@ -53,6 +53,10 @@ def test_settings_draft_normalizes_preview_and_partial_config():
     assert "附带未关联体验" in views
     assert "每个小项最多显示体验条数" in views
     assert "agenda_experience_per_item" in fixture
+    assert "适配器离线时等待补跑" in views
+    assert "this.draft.defer_offline_items ??= true" in app
+    assert "defer_offline_items" in fixture
+    assert "无实际变化" in views
     assert "calendar_context" in fixture
 
 def test_bottom_nav_uses_six_columns_without_wrapping():

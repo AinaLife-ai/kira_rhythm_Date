@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import random
 import sqlite3
 from datetime import datetime
@@ -194,6 +195,85 @@ class PlanService:
             "unknown_item_id", "Item id is not part of this plan", reference=value,
             hint="Use current_plan.blocks[].items[].id, or omit id when creating a new item.")
 
+    @staticmethod
+    def _title_key(value: Any) -> str:
+        return " ".join(str(value or "").split()).casefold()
+
+    @staticmethod
+    def _schedule_of(raw_item: dict[str, Any]) -> dict[str, Any]:
+        schedule = raw_item.get("schedule")
+        if isinstance(schedule, dict) and schedule:
+            return schedule
+        if raw_item.get("at"):
+            return {"type": "exact", "at": raw_item["at"]}
+        if raw_item.get("start") and raw_item.get("end"):
+            return {"type": "window", "start": raw_item["start"], "end": raw_item["end"]}
+        return {}
+
+    def _adopt_item_identities(self, raw_blocks: list[dict[str, Any]],
+                               previous_by_id: dict[str, dict[str, Any]]) -> None:
+        """Reuse an existing item's identity when a revision omits ids.
+
+        A missing id means "new item" and the previous one is cancelled. Models
+        regularly resend the whole plan without ids, which produced an
+        "added + cancelled" pair for every unchanged item. Matching by title and
+        schedule keeps identity (and the sampled execution time) when the intent
+        is clearly the same item; ambiguous cases stay new.
+        """
+        candidates = [item for item in previous_by_id.values()
+                      if item.get("state") in {"scheduled", "queued", "running"}]
+        if not candidates:
+            return
+        incoming: list[dict[str, Any]] = []
+        for block in raw_blocks:
+            if not isinstance(block, dict):
+                continue
+            entries = block.get("items") if isinstance(block.get("items"), list) else block.get("entries")
+            for raw_item in entries or []:
+                if isinstance(raw_item, dict) and not str(raw_item.get("id") or "").strip():
+                    incoming.append(raw_item)
+        if not incoming:
+            return
+        counts: dict[str, int] = {}
+        schedule_counts: dict[str, int] = {}
+        for raw_item in incoming:
+            key = self._title_key(raw_item.get("title"))
+            if key:
+                counts[key] = counts.get(key, 0) + 1
+            signature = json.dumps(self._schedule_of(raw_item), sort_keys=True, ensure_ascii=False)
+            schedule_counts[signature] = schedule_counts.get(signature, 0) + 1
+        used: set[str] = set()
+        for raw_item in incoming:
+            key = self._title_key(raw_item.get("title"))
+            if not key:
+                continue
+            schedule = self._schedule_of(raw_item)
+            exact = [item for item in candidates if item["id"] not in used
+                     and self._title_key(item.get("title")) == key
+                     and item.get("schedule") == schedule]
+            chosen = exact[0] if len(exact) == 1 else None
+            if chosen is None and counts.get(key) == 1:
+                signature = json.dumps(schedule, sort_keys=True, ensure_ascii=False)
+                if schedule_counts.get(signature) == 1:
+                    # Same time, rewritten title: still the same item.
+                    same_schedule = [item for item in candidates if item["id"] not in used
+                                     and item.get("state") == "scheduled"
+                                     and item.get("schedule") == schedule]
+                    if len(same_schedule) == 1:
+                        chosen = same_schedule[0]
+            if chosen is None and counts.get(key) == 1:
+                # Only scheduled items may change time or target. Queued and
+                # running items are matched exactly above so an in-flight item
+                # is never rewritten by a resubmission.
+                same_title = [item for item in candidates if item["id"] not in used
+                              and item.get("state") == "scheduled"
+                              and self._title_key(item.get("title")) == key]
+                if len(same_title) == 1:
+                    chosen = same_title[0]
+            if chosen is not None:
+                raw_item["id"] = chosen["id"]
+                used.add(chosen["id"])
+
     async def _prepare_items(self, persona_id: str, payload: dict[str, Any], actor: str,
                              config_override: dict[str, Any] | None = None,
                              existing_items: dict[str, dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -215,6 +295,8 @@ class PlanService:
                     break
         if not isinstance(raw_blocks, list):
             raise KRDError("invalid_plan", "blocks must be a list")
+        if previous_by_id:
+            self._adopt_item_identities(raw_blocks, previous_by_id)
         execution_options = None
         prepared = []
         for block_index, raw_block in enumerate(raw_blocks):
@@ -372,7 +454,8 @@ class PlanService:
                     hint="Add or replace an item in the same revision before deleting.")
 
     async def apply_plan(self, persona_id: str, payload: dict[str, Any], *, actor: str = "bot",
-                         mode: str = "revise", reason: str = "", expected_revision: int = 0) -> dict[str, Any]:
+                         mode: str = "revise", reason: str = "", expected_revision: int = 0,
+                         run_id: str = "") -> dict[str, Any]:
         if not persona_id:
             raise KRDError("persona_required", "An active persona is required")
         if not isinstance(payload, dict):
@@ -393,7 +476,7 @@ class PlanService:
             raise KRDError("revision_conflict", "Plan was changed concurrently", current_revision=existing_any["revision"])
         if not existing and not deleted_existing and expected_revision:
             raise KRDError("revision_conflict", "Plan no longer exists", current_revision=0)
-        if mode not in {"create", "create_missing", "revise", "merge", "replace"}:
+        if mode not in {"create", "create_missing", "revise", "replace"}:
             raise KRDError("invalid_mode", "Unknown planning mode")
         if existing and mode in {"create", "create_missing"}:
             if mode == "create_missing":
@@ -417,6 +500,7 @@ class PlanService:
                 if other and other["plan_id"] != plan_id:
                     raise KRDError("item_identity_conflict", "Item ID belongs to another plan")
         merged = copy.deepcopy(prepared)
+        in_flight: list[str] = []
         if existing:
             # Reuse block identity before retaining old history, preventing a same-title
             # block from being inserted twice while cancelled/triggered items are kept.
@@ -431,16 +515,25 @@ class PlanService:
                 for old_item in old_block["items"]:
                     if old_item["id"] in incoming_ids:
                         continue
-                    if old_item["state"] in {"scheduled", "queued", "running"}:
+                    if old_item["state"] == "scheduled":
                         old_item["state"] = "cancelled"
                         old_item["reason"] = reason or "Superseded by plan revision"
+                    elif old_item["state"] in {"queued", "running"}:
+                        # A dispatched item is already in the agent loop. Marking
+                        # it cancelled here was overwritten by on_response later,
+                        # so the panel showed "cancelled -> triggered". Keep the
+                        # live state and report it instead.
+                        in_flight.append(old_item["id"])
                     retained.append(old_item)
                 target_block = next((block for block in merged if block["id"] == old_block["id"]), None)
                 if target_block:
                     target_block["items"].extend(retained)
                 else:
                     old_block["items"] = retained
-                    old_block["meta"] = {**old_block.get("meta", {}), "archived": True}
+                    if not any(item["state"] in {"queued", "running"} for item in retained):
+                        # Keep a block visible while one of its items is still
+                        # executing; archiving it would hide the live run.
+                        old_block["meta"] = {**old_block.get("meta", {}), "archived": True}
                     merged.append(old_block)
         self._validate_coverage(merged, effective, actor, day, self.policy.timezone_name(effective))
         revision = (base["revision"] if base else 0) + 1
@@ -455,6 +548,41 @@ class PlanService:
             "planned_mood": str(payload.get("planned_mood", base["planned_mood"] if base else ""))[:1000],
             "state": state, "revision": revision,
         }
+        after_items = self._flatten(merged)
+        diff = self._diff(before_items, after_items)
+        meta_changed = bool(existing) and any(
+            str(plan_row[field]) != str(base.get(field) or "")
+            for field in ("title", "overview", "planned_appearance", "planned_mood", "day_type_id", "state"))
+        # A resubmission that changes nothing still gets a visible revision (the
+        # timeline stays complete) but is marked as a no-op and never rewrites
+        # items or consumes modification budget.
+        no_change = bool(existing) and not diff and not meta_changed
+        warnings = []
+        if in_flight:
+            warnings.append({
+                "code": "item_in_flight",
+                "items": in_flight,
+                "hint": "这些小项正在执行，未在本次修订中取消；等本轮结束后再调整。",
+            })
+        if no_change:
+            # Keep the version timeline honest: the submission is recorded, but
+            # no item, block, mutation or day-state row is touched.
+            async with self.store.transaction() as db:
+                cursor = await db.execute(
+                    "UPDATE plans SET revision=?,updated_at=? WHERE id=? AND revision=?",
+                    (revision, timestamp, plan_id, existing["revision"]))
+                if cursor.rowcount != 1:
+                    raise KRDError("revision_conflict", "Plan was changed concurrently")
+                await db.execute(
+                    "INSERT INTO plan_revisions(plan_id,revision,snapshot_json,diff_json,actor,reason,created_at,source_run_id) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    (plan_id, revision, dumps({"plan": plan_row, "blocks": merged}),
+                     dumps([]), actor, reason, timestamp, run_id))
+            result = await self.get_plan(plan_id, persona_id)
+            if not self.store.in_transaction:
+                self._changed()
+            return {"plan": result, "revision": revision, "diff": [],
+                    "change_units": 0, "no_change": True, "warnings": warnings}
         async with self.store.transaction() as db:
             if existing or deleted_existing:
                 guard = existing["revision"] if existing else existing_any["revision"]
@@ -506,11 +634,11 @@ class PlanService:
                          item["category"], item["thread_id"], item["execution_probability"], item.get("state", "scheduled"), item_revision,
                          item["reason"], previous["created_at"] if previous else timestamp, timestamp))
             after = {"blocks": merged}
-            diff = self._diff(before_items, self._flatten(merged))
             snapshot = {"plan": plan_row, **after}
             await db.execute(
-                "INSERT INTO plan_revisions(plan_id,revision,snapshot_json,diff_json,actor,reason,created_at) VALUES(?,?,?,?,?,?,?)",
-                (plan_id, revision, dumps(snapshot), dumps(diff), actor, reason, timestamp))
+                "INSERT INTO plan_revisions(plan_id,revision,snapshot_json,diff_json,actor,reason,created_at,source_run_id) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (plan_id, revision, dumps(snapshot), dumps(diff), actor, reason, timestamp, run_id))
             units = sum(1 for change in diff if change["op"] != "unchanged")
             await db.execute(
                 "INSERT INTO mutations(id,plan_id,revision,actor,reason,units,operation,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -532,10 +660,11 @@ class PlanService:
         result = await self.get_plan(plan_id, persona_id)
         if not self.store.in_transaction:
             self._changed()
-        return {"plan": result, "revision": revision, "diff": diff, "change_units": units}
+        return {"plan": result, "revision": revision, "diff": diff, "change_units": units,
+                "no_change": False, "warnings": warnings}
 
     async def apply_many(self, persona_id: str, payloads: list[dict[str, Any]], *, actor: str = "bot",
-                         mode: str = "revise", reason: str = "") -> list[dict[str, Any]]:
+                         mode: str = "revise", reason: str = "", run_id: str = "") -> list[dict[str, Any]]:
         if not payloads or len(payloads) > 31:
             raise KRDError("invalid_plan_range", "Provide 1–31 daily plans in one atomic request")
         results = []
@@ -551,7 +680,8 @@ class PlanService:
                     raise KRDError("invalid_revision", "expected_revision must be an integer") from exc
                 results.append(await self.apply_plan(
                     persona_id, payload, actor=actor, mode=payload.get("mode", mode),
-                    reason=payload.get("reason", reason), expected_revision=expected_revision))
+                    reason=payload.get("reason", reason), expected_revision=expected_revision,
+                    run_id=run_id))
         self._changed()
         return results
 

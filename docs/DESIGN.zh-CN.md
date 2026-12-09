@@ -251,6 +251,7 @@ Item 面向用户的主状态采用“待触发 / 已触发 / 未触发”语义
 - 收到正常模型响应（含工具调用或正常文本）后，Item 记 `triggered`；这就是默认的正常终态。
 - 最终正常输出为 `<msg/>` 或静默处理时，记 `triggered_silent`。**静默是合法选择，不是失败**。工具调用本身不会触发 `silence_unmet`；最终文本为 `<msg/>` 时仍按静默处理。
 - 概率未命中为 `skipped_probability`；有效期过去而未唤醒为 `missed`；权限/模型/投递链明确错误为 `failed`；崩溃后无法确定为 `interrupted`。
+- 目标适配器离线时保持 `scheduled` 并定时重试（默认每 20 秒），在 `recovery_grace_seconds` 内上线则补跑，超时才记 `missed`；`defer_offline_items` 可关闭。执行上下文提供 `now` 与 `late_seconds`，让模型知道实际时刻与迟到时长。
 - Run 另保留 `queued/running/responded/finalized` 和发送结果用于诊断，不把平台是否发言偷换成生活小项是否“成功”。
 - `must_message` 是例外：它要求可见投递，正常但静默的响应不算满足该投递要求，应标记 `delivery_unmet`，与 `triggered` 同时呈现，而非说 LLM 调用失败。创建时拒绝把 must_message 放进安静投递时段；若创建后配置变更导致已有项落入安静时段，安静优先：`<msg/>` 合法，不记 `delivery_unmet`。
 
@@ -303,7 +304,7 @@ UI 使用结构化 before/after，可查看单字段、整组或整日差异。�
 
 ```json
 {
-  "mode": "create_missing | merge | replace",
+  "mode": "create | create_missing | revise | replace",
   "reason": "为什么这样安排",
   "plans": [{
     "date": "YYYY-MM-DD",
@@ -340,10 +341,12 @@ UI 使用结构化 before/after，可查看单字段、整组或整日差异。�
 
 - `date` 决定日型，bot 默认不能借规划工具修改用户的日型规则。
 - `expected_revision` 防止覆盖规划期间用户刚做的修改。
-- 默认 `create_missing`；`replace` 必须给理由并通过 revision 检查。
+- 默认 `revise`（全量替换）；`create_missing` 仅补齐缺失日期。`merge` 从未实现，已从枚举移除；局部调整用 `rhythm_update`。
+- 修订时建议显式带 `items[].id`；未带 id 的同名同时段项会继承原小项身份，避免“取消+新增”重复记录。
+- diff 为空且计划元数据未变的重复提交仍记录版本，但标记 `no_change`，不重写小项、不写修改记录、不消耗修改预算。
 - 时间只接受目标日范围内的本地墙钟，由服务端转换 UTC；不接受模型直接给时间戳。
 - 服务端展开随机序列、分配稳定 ID、抽取并保存每个窗口项的实际时刻。
-- 初始完整创建不计修改预算；bot 的 replace/merge 按实际变更单元计数。
+- 初始完整创建不计修改预算；bot 的 revise/replace 按实际变更单元计数。
 - 返回 `plan_id/item_id/revision/summary/diff`，不原样回显整份大 JSON。
 
 ### 8.2 `rhythm_update` — 调整计划、每日状态与必要体验

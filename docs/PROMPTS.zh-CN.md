@@ -13,7 +13,7 @@ user_prompt
 ├─ KRD 动态上下文 Prompt（persist=False，render_template=False）
 │  ├─ planning：目标日、日历、天气、约束、完整当前计划、历史
 │  ├─ review：完整计划、下一项、DayState、日历、最近 diff、最近体验摘要、非强制引导
-│  └─ item：当前项、所属组、DayState、日历、delivery_policy、最近 diff
+│  └─ item：当前项、所属组、DayState、日历、delivery_policy、最近 diff、now/late_seconds
 └─ 普通聊天：精简 DayState Prompt（persist=False），Agenda 可含关联体验摘要
 ```
 
@@ -24,13 +24,13 @@ user_prompt
 ```text
 [KRD 生活节律]
 
-rhythm_plan 创建/修订计划；rhythm_update 改日程/状态/目标/体验；rhythm_view 查询。
-计划用 plans:[{date,title,items:[...]}]；items 扁平，block 为分组名（同名归组），时间 at 或 start/end（HH:MM[:SS]），不嵌套 blocks/schedule；优先 focus.date。
-修订带 plans[].expected_revision=current_plan.revision；items[].id 保留身份。
+rhythm_plan 规划；rhythm_update 改日程/状态/目标/体验；rhythm_view 查询。
+计划用 plans:[{date,title,items:[...]}]；items 扁平，block 为分组名（同名归组），时间 at 或 start/end（HH:MM[:SS]），不嵌套 schedule。
+修订为全量替换：带 expected_revision=current_plan.revision，必须沿用 items[].id；省略不保证保留身份，同轮勿重复提交。
 有 threads_requiring_response 先逐条 thread_response（advance/defer/waiting/no_change+依据）；threads_reference 不要求。
-普通响应即触发，<msg/> 合法；只执行 current_item.instruction；回顾非强制，不要造修改。
-目标层用 thread_add/thread_touch（执行小项带 item_id）；梦/体验用 record_experience（自动归当前项）；遵守权限、数量、概率、日型、禁止/安静/必需覆盖规则。
-[KRD Threads]/[KRD Agenda] 只读，#后8位短 ID 可直接给 rhythm_view/rhythm_update；Agenda 的 exp 是体验摘要（全文用 rhythm_view experiences），-> 是目标会话。
+普通响应即触发，<msg/> 合法；只执行 current_item.instruction；回顾非强制，不要造修改。now/late_seconds 为实际时刻与迟到秒数。
+目标层用 thread_add/thread_touch（执行小项带 item_id）；梦/体验用 record_experience；遵守权限/数量/概率/日型/安静规则。
+[KRD Threads]/[KRD Agenda] 只读，#后8位短 ID 可直接给 rhythm_view/rhythm_update；Agenda 的 exp 为体验摘要（全文用 rhythm_view experiences），-> 是目标会话。
 ```
 
 ## 3. 默认规划提示词

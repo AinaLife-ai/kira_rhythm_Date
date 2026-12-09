@@ -1,5 +1,5 @@
-import { fmt } from './store.js?v=1.5.0'
-import { planTemplates, themeTemplates } from './templates.js?v=1.5.0'
+import { fmt } from './store.js?v=1.6.0'
+import { planTemplates, themeTemplates } from './templates.js?v=1.6.0'
 
 const ICON_PATHS = {
   home: ['M3 11.5 12 4l9 7.5', 'M5.5 10.5V20h13v-9.5', 'M9.5 20v-6h5v6'],
@@ -366,7 +366,7 @@ export const ChangesView = {
       </div>
       <div v-if="!$root.diffs.length" class="empty-inline">还没有变化记录，生活才刚刚开始。</div>
       <article v-for="change in $root.diffs" :key="change.revision" class="diff-card">
-        <div class="diff-revision"><span>第{{ change.revision }}版</span><small>{{ change.actor === 'bot' ? 'bot' : '你' }}</small></div>
+        <div class="diff-revision"><span>第{{ change.revision }}版</span><small>{{ change.actor === 'bot' ? 'bot' : '你' }}</small><em v-if="!change.diff || !change.diff.length" class="diff-noop">无实际变化</em></div>
         <div class="diff-body"><h3>{{ change.reason || '调整生活安排' }}</h3><time>{{ $root.fmt.date(change.created_at) }}</time>
           <div v-for="entry in change.diff" class="diff-entry" :class="'op-' + entry.op">
             <strong>{{ entry.op === 'added' ? '+' : entry.op === 'removed' ? '-' : '~' }} {{ entry.title }}</strong>
@@ -776,7 +776,8 @@ export const SettingsView = {
             <button class="icon-button danger" @click="$root.draft[group[0]].splice(index, 1)"><ui-icon name="close" :size="14" /></button>
           </div>
         </div>
-        <div class="form-grid"><label><span>迟到多久仍可触发（秒）</span><small>推荐 600 秒；设备短暂休眠后仍有机会补触发。</small><input type="number" min="0" v-model.number="$root.draft.recovery_grace_seconds"></label><label><span>生活时区</span><small>决定所有日程使用的当地时钟，推荐跟随系统。</small><select v-model="$root.draft.timezone"><option v-for="zone in $root.timezoneOptions" :key="zone[0]" :value="zone[0]">{{ zone[1] }}</option></select></label></div>
+        <div class="form-grid"><label><span>迟到多久仍可触发（秒）</span><small>推荐 600 秒；设备短暂休眠或账号离线后，在这段时间内仍会补触发，超过才记为错过。</small><input type="number" min="0" v-model.number="$root.draft.recovery_grace_seconds"></label><label><span>生活时区</span><small>决定所有日程使用的当地时钟，推荐跟随系统。</small><select v-model="$root.draft.timezone"><option v-for="zone in $root.timezoneOptions" :key="zone[0]" :value="zone[0]">{{ zone[1] }}</option></select></label></div>
+        <div class="switch-grid"><label class="switch-row"><span>适配器离线时等待补跑<small>开启后，目标 bot 离线时小项保持待触发并定时重试，直到上线补跑或超过上面的迟到上限；关闭则立即派发，离线时可能直接记为失败。</small></span><input type="checkbox" v-model="$root.draft.defer_offline_items"></label></div>
         <div class="review-setting">
           <label class="switch-row"><span>计划中途检查提醒<small>开启后中途检查并调整计划。</small></span><input type="checkbox" v-model="$root.draft.planning_review.enabled"></label>
           <p class="field-hint">默认关闭。开启后向距离下一小项最近的会话提供完整计划与调整引导，不强制修改。</p>

@@ -283,16 +283,16 @@ async def test_watchdog_closes_stopped_workflow_without_duplicate_dispatch(runti
 
 
 @pytest.mark.asyncio
-async def test_offline_dispatch_returns_failure_and_broadcasts_failed_state(runtime):
+async def test_offline_manual_run_keeps_item_scheduled(runtime):
     plan = await create_due_plan(runtime, count=1)
     item = plan["blocks"][0]["items"][0]
     runtime.ctx.adapter_mgr.adapter.is_running = False
     with pytest.raises(KRDError) as error:
         await runtime.scheduler.run_now("persona-a", item["id"])
-    assert error.value.code == "dispatch_failed"
+    assert error.value.code == "adapter_offline"
     stored = await runtime.store.one("SELECT state FROM items WHERE id=?", (item["id"],))
-    assert stored["state"] == "failed"
-    assert runtime.notices[-1] == ("item_changed", {"item_id": item["id"], "state": "failed"})
+    assert stored["state"] == "scheduled"
+    assert await runtime.store.all("SELECT id FROM runs WHERE item_id=?", (item["id"],)) == []
 
 @pytest.mark.asyncio
 async def test_plan_revision_accepts_current_revision_alias(runtime):

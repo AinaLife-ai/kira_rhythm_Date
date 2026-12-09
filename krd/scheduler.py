@@ -31,6 +31,11 @@ class Scheduler:
         self.last_cleanup = 0.0
         self.watchdog_seconds = 900.0
         self._watchdogs: dict[str, asyncio.Task] = {}
+        # Items whose target adapter is offline are retried instead of being
+        # failed permanently. The timestamp only lives in memory; a restart
+        # simply retries immediately.
+        self._defer_until: dict[str, float] = {}
+        self.defer_retry_seconds = 20.0
 
     async def start(self) -> None:
         if self.running:
@@ -75,6 +80,7 @@ class Scheduler:
         self.wake_event.set()
 
     async def recover(self) -> None:
+        self._defer_until.clear()
         timestamp = now()
         async with self.store.transaction() as db:
             await db.execute(
@@ -160,11 +166,19 @@ class Scheduler:
         if not config["enabled"]:
             return None
         candidates = []
-        row = await self.store.one(
-            "SELECT MIN(i.scheduled_at) AS due FROM items i JOIN plans p ON p.id=i.plan_id "
+        rows = await self.store.all(
+            "SELECT i.id,i.scheduled_at FROM items i JOIN plans p ON p.id=i.plan_id "
             "WHERE p.persona_id=? AND p.state='active' AND i.state='scheduled'", (persona_id,))
-        if row and row["due"] is not None:
-            candidates.append(float(row["due"]))
+        if rows:
+            scheduled_ids = {str(row["id"]) for row in rows}
+            for stale in list(self._defer_until):
+                if stale not in scheduled_ids:
+                    self._defer_until.pop(stale, None)
+            use_defer = bool(config.get("defer_offline_items", True))
+            due = min(max(float(row["scheduled_at"]),
+                          self._defer_until.get(str(row["id"]), 0.0) if use_defer else 0.0)
+                      for row in rows)
+            candidates.append(due)
         if config["auto_plan"]:
             due = next_daily(time.time(), config["planning_time"], self.policy.timezone_name(config))
             trigger_id = f"daily:{persona_id}:{datetime.fromtimestamp(due, timezone(self.policy.timezone_name(config))).isoformat()}"
@@ -183,12 +197,27 @@ class Scheduler:
         config = await self.store.get_config(persona_id)
         if not config["enabled"]:
             return
+        timestamp = time.time()
+        if not config.get("defer_offline_items", True):
+            self._defer_until.clear()
         rows = await self.store.all(
             "SELECT i.* FROM items i JOIN plans p ON p.id=i.plan_id WHERE p.persona_id=? AND p.state='active' "
             "AND i.state='scheduled' AND i.scheduled_at<=? ORDER BY i.scheduled_at LIMIT 100",
-            (persona_id, time.time()))
+            (persona_id, timestamp))
         for row in rows:
-            await self.claim_item(row["id"])
+            item_id = str(row["id"])
+            if config.get("defer_offline_items", True) and not self._adapter_available(row.get("target")):
+                # The account behind this item is offline. Dispatch would fail
+                # and mark the item terminal, so keep it scheduled and retry
+                # until the recovery window closes.
+                if timestamp > float(row["scheduled_at"]) + config["recovery_grace_seconds"]:
+                    await self._mark_missed(item_id, "target adapter offline")
+                elif self._defer_until.get(item_id, 0.0) <= timestamp:
+                    self._defer_until[item_id] = timestamp + self.defer_retry_seconds
+                continue
+            if self._defer_until.get(item_id, 0.0) > timestamp:
+                continue
+            await self.claim_item(item_id)
         if config["auto_plan"]:
             today = datetime.now(timezone(self.policy.timezone_name(config))).date().isoformat()
             due = to_utc(today, config["planning_time"], self.policy.timezone_name(config))
@@ -218,6 +247,29 @@ class Scheduler:
                 return day.date().isoformat()
         return current.date().isoformat()
 
+    def _adapter_available(self, target: str) -> bool:
+        parts = str(target or "").split(":", 2)
+        if len(parts) != 3 or parts[1] not in {"dm", "gm"}:
+            # Pool ids and unknown targets go through the normal dispatch path,
+            # which resolves and validates them.
+            return True
+        return self.policy.session_adapter_available(target)
+
+    async def _mark_missed(self, item_id: str, reason: str) -> None:
+        changed = False
+        async with self.store.transaction() as db:
+            cursor = await db.execute(
+                "UPDATE items SET state='missed',reason=?,updated_at=? WHERE id=? AND state='scheduled'",
+                (reason, time.time(), item_id))
+            changed = cursor.rowcount == 1
+        self._defer_until.pop(item_id, None)
+        if not changed:
+            return
+        await self.runtime.broadcast("item_changed", {"item_id": item_id, "state": "missed"})
+        row = await self.store.one("SELECT plan_id FROM items WHERE id=?", (item_id,))
+        if row:
+            await self.check_all_triggered(row["plan_id"])
+
     async def claim_item(self, item_id: str, manual: bool = False) -> dict[str, Any] | None:
         timestamp = time.time()
         run = None
@@ -229,8 +281,15 @@ class Scheduler:
                 row = await cursor.fetchone()
                 item = dict(row) if row else None
             if not item or item["plan_state"] != "active" or item["state"] != "scheduled":
+                self._defer_until.pop(item_id, None)
                 return None
             config = await self.store.get_config(item["persona_id"])
+            if (manual and config.get("defer_offline_items", True)
+                    and not self._adapter_available(item.get("target"))):
+                # A manual run must not turn a temporarily offline account into
+                # a terminal failure; report it and leave the item scheduled.
+                raise KRDError("adapter_offline",
+                               f"Target adapter is offline: {item.get('target')}")
             if not manual and timestamp > item["scheduled_at"] + config["recovery_grace_seconds"]:
                 state = "missed"
                 terminal = True
@@ -258,6 +317,7 @@ class Scheduler:
                 run["status"] = "failed"
                 state = "failed"
                 terminal = True
+        self._defer_until.pop(item_id, None)
         await self.runtime.broadcast("item_changed", {"item_id": item_id, "state": state})
         if not manual and terminal:
             await self.check_all_triggered(item["plan_id"])

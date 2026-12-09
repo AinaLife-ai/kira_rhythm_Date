@@ -88,6 +88,13 @@ async def test_seconds_are_accepted_for_clock_and_windows(store):
     assert config["quiet_delivery_windows"][0]["end"] == "07:00:10"
 
 
+def test_defer_offline_default_and_type():
+    config = normalized({})
+    assert config["defer_offline_items"] is True
+    with pytest.raises(KRDError):
+        normalized({"defer_offline_items": "yes"})
+
+
 def test_experience_context_defaults_and_ranges():
     config = normalized({})
     assert config["inject_unlinked_experience"] is True

@@ -667,6 +667,14 @@ class ContextBuilder:
             ],
             "recent_diff": recent
         }
+        now_dt = datetime.now(timezone(tz_name))
+        payload["now"] = now_dt.strftime("%H:%M")
+        if item.get("scheduled_at"):
+            late_seconds = int(time.time() - float(item["scheduled_at"]))
+            if late_seconds > 0:
+                # Offline deferral can run an item after its planned time. Tell
+                # the model how late it is so it can shorten or skip naturally.
+                payload["late_seconds"] = late_seconds
         host_tz = self.host_timezone_name()
         if host_tz is None or host_tz != tz_name:
             payload["timezone"] = tz_name

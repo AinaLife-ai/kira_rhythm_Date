@@ -118,7 +118,7 @@ def run(framework: Path, plugin_root: Path):
             diff = await client.get(f"{base}/plans/{result['plan']['id']}/diff?persona=other")
             assert diff.status_code == 200 and diff.json() == []
             run = await client.post(f"{base}/items/{item_id}/run")
-            assert run.status_code == 400 and run.json()["detail"]["code"] == "dispatch_failed"
+            assert run.status_code == 400 and run.json()["detail"]["code"] == "adapter_offline"
             template = await client.post(f"{base}/templates", json={
                 "name": "API 模板", "prompt": "保持从容", "planning_prompt": "按模板规划",
                 "icon": "moon", "plan": {"title": "模板", "blocks": []},
