@@ -214,11 +214,13 @@ class ContextBuilder:
         experience_used = 0
         experience_skipped = 0
         per_item = max(0, min(5, int(per_item)))
+        total_len = len("\n".join(lines))
         for block in plan.get("blocks", []):
             block_items = [item for item in block.get("items", []) if item.get("state") != "deleted"]
             if not block_items:
                 continue
             lines.append(str(block.get("title") or "items"))
+            total_len += len(lines[-1]) + 1
             for item in block_items:
                 state = item.get("state", "scheduled")
                 mark = {"triggered": "[x]", "triggered_silent": "[x]", "cancelled": "[~]", "missed": "[!]"}.get(state, "[ ]")
@@ -243,6 +245,7 @@ class ContextBuilder:
                     # record with rhythm_view(item_id=...).
                     suffix += f" #{self._short_item_id(item.get('id', ''))}"
                 lines.append(f"{mark} {when} {title}{suffix}".strip())
+                total_len += len(lines[-1]) + 1
                 if not has_experiences:
                     continue
                 shown = 0
@@ -253,16 +256,20 @@ class ContextBuilder:
                     addition = len(line) + 1
                     if experience_used + addition > experience_budget:
                         break
-                    if len("\n".join(lines)) + addition > max_chars:
+                    if total_len + addition > max_chars:
                         break
                     lines.append(line)
+                    total_len += addition
                     experience_used += addition
                     shown += 1
-                if len(rows) > shown:
-                    experience_skipped += len(rows) - shown
+                if rows:
+                    # rows holds at most `per_item` newest entries; `total` is
+                    # the real count, so the overflow marker stays accurate even
+                    # when the budget truncated the snippet list.
+                    experience_skipped += max(0, int(rows[0].get("total") or len(rows)) - shown)
         if experience_skipped:
             marker = f"(+{experience_skipped} more experiences)"
-            if len("\n".join(lines)) + 1 + len(marker) <= max_chars:
+            if total_len + 1 + len(marker) <= max_chars:
                 lines.append(marker)
         return "\n".join(lines)
 
@@ -360,7 +367,7 @@ class ContextBuilder:
                 item_ids = [str(item.get("id") or "") for block in plan.get("blocks", [])
                             for item in block.get("items", []) if item.get("state") != "deleted"]
                 agenda_experiences = await self._agenda_experiences(
-                    persona_id, str(plan.get("date") or day), item_ids)
+                    persona_id, str(plan.get("date") or day), item_ids, per_item)
             agenda_text = self._bounded(self._agenda_text(
                 plan, day, tz_name, current_sid, experiences=agenda_experiences,
                 per_item=per_item, experience_budget=experience_budget,
@@ -763,16 +770,22 @@ class ContextBuilder:
         return result
 
     async def _agenda_experiences(self, persona_id: str, day: str,
-                                  item_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+                                  item_ids: list[str], per_item: int = 2) -> dict[str, list[dict[str, Any]]]:
         ids = {str(value) for value in item_ids if value}
         if not ids:
             return {}
-        # Use the (persona_id, date, created_at) index, then filter the
-        # plan's items in memory. This avoids an item_id scan over all history.
+        # Use the (persona_id, date, created_at) index and keep only the newest
+        # few rows per item. A plain LIMIT would let one item with hundreds of
+        # experiences crowd out every other item on the agenda.
+        per_item = max(1, min(5, int(per_item)))
         rows = await self.store.all(
-            "SELECT item_id, kind, content FROM experiences "
-            "WHERE persona_id=? AND date=? ORDER BY created_at DESC",
-            (persona_id, day))
+            "SELECT item_id, kind, content, total FROM ("
+            "  SELECT item_id, kind, content,"
+            "         ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY created_at DESC) AS rank,"
+            "         COUNT(*) OVER (PARTITION BY item_id) AS total"
+            "  FROM experiences WHERE persona_id=? AND date=?"
+            ") WHERE rank<=?",
+            (persona_id, day, per_item))
         result: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             item_id = str(row.get("item_id") or "")
@@ -781,6 +794,7 @@ class ContextBuilder:
             result.setdefault(item_id, []).append({
                 "kind": row.get("kind") or "note",
                 "summary": self._experience_summary(row.get("content")),
+                "total": int(row.get("total") or 1),
             })
         return result
 

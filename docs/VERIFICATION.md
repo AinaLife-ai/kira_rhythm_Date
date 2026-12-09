@@ -8,7 +8,8 @@
 - 多次出现的时间窗（`occurrences>1`）重复提交时，按原抽样时刻顺序继承全部 id，不重抽、不产生取消+新增；`occurrences>1` 未指定 `interval_random` 时按随机间隔处理并保留全部次数，非数字 `occurrences` / 未知 `window_mode` 返回明确 `KRDError`。
 - `plan_revisions.source_run_id` 写入验证；`no_change` 版本仍可见；`merge` 模式返回 `invalid_mode`。
 - 离线补跑：适配器离线时小项保持 `scheduled` 且不产生 run；超过 `recovery_grace_seconds` 记 `missed`；手动运行返回 `adapter_offline` 且不杀项。
-- 性能：372 个待触发项的 `next_due` 约 3.7 ms；100 项压力审计通过。
+- 性能（3.4.2 本机）：12 项 `compact_state` 约 3.9 ms、`item_prompt` 约 4.3 ms、`next_due` 约 1.0 ms；500 项议程渲染约 3 ms 且随项数线性；单日 3300 条体验时议程查询约 13 ms（`ROW_NUMBER` 按项取最新 2 条，单条高频项不会挤占其他小项）；100 项派发约 228 ms。
+- 议程长度用运行计数器累加，不再每行 `join` 全量文本，避免大计划下的平方级开销。
 - 浏览器实机：设置页「适配器离线时等待补跑」开关、迟到上限说明、变化页「无实际变化」标签均正常渲染，无 console error。
 
 ## 1.5.0 体验上下文追加审计（2026-12-01）
