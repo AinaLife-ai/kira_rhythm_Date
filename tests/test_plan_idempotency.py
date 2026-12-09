@@ -135,6 +135,21 @@ async def test_removed_block_keeps_running_item_visible(runtime):
 
 
 @pytest.mark.asyncio
+async def test_window_occurrences_are_preserved_and_validated(runtime):
+    payload = {"date": day(), "title": "T", "blocks": [{"title": "B", "items": [
+        {"title": "喝水", "schedule": {"type": "window", "start": "13:00", "end": "13:30",
+                                       "occurrences": 3}, "target": "qq:dm:10001"},
+        {"title": "看直播", "schedule": {"type": "exact", "at": "23:40"}, "target": "qq:dm:10001"}]}]}
+    first = await create(runtime, payload)
+    assert len([item for item in first["plan"]["blocks"][0]["items"] if item["title"] == "喝水"]) == 3
+    payload["blocks"][0]["items"][0]["schedule"]["window_mode"] = "interval_random"
+    payload["blocks"][0]["items"][0]["schedule"]["occurrences"] = "x"
+    with pytest.raises(KRDError) as error:
+        await create(runtime, payload, revision=1)
+    assert error.value.code == "invalid_occurrences"
+
+
+@pytest.mark.asyncio
 async def test_merge_mode_is_rejected(runtime):
     with patch("krd.plans.now", return_value=stage()):
         with pytest.raises(KRDError):

@@ -917,7 +917,7 @@ export const ItemEditor = {
       <label><span>互动方式</span><select v-model="form.interaction"><option value="auto">自由决定</option><option value="must_message">需要发言</option><option value="silent">安静经历</option></select></label>
       <label v-if="schedule.type === 'exact'"><span>执行时间（可精确到秒）</span><input type="time" step="1" v-model="schedule.at"></label>
       <template v-else><label><span>窗口开始（秒）</span><input type="time" step="1" v-model="schedule.start"></label><label><span>窗口结束（秒）</span><input type="time" step="1" v-model="schedule.end"></label>
-        <label><span>出现次数</span><input type="number" min="1" max="100" v-model.number="schedule.occurrences"></label>
+        <label><span>出现次数</span><input type="number" min="1" max="100" v-model.number="schedule.occurrences" @change="schedule.occurrences > 1 && (schedule.window_mode = 'interval_random')"></label>
         <label><span>窗口子模式</span><select v-model="schedule.window_mode"><option value="single_random">随机一次</option><option value="interval_random">随机间隔</option></select></label></template>
         <template v-if="schedule.window_mode === 'interval_random'"><label><span>最小间隔（秒）</span><input type="number" min="1" step="1" v-model.number="intervalMin"></label><label><span>最大间隔（秒）</span><input type="number" min="1" step="1" v-model.number="intervalMax"></label></template>
       <label><span>执行概率</span><input type="number" min="0" max="1" step="0.05" v-model.number="form.execution_probability"></label>

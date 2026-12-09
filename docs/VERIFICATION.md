@@ -2,10 +2,10 @@
 
 ## 1.6.0 修订幂等与离线补跑审计（2026-12-09）
 
-- 259 pytest × 4 框架（KiraAI 3.1.2 底线 / 3.2.0-beta.1 / 3.3.0 / 3.4.2 最新）全部通过。
+- 263 pytest × 4 框架（KiraAI 3.1.2 底线 / 3.2.0-beta.1 / 3.3.0 / 3.4.2 最新）全部通过。
 - 4 组 framework smoke、真实 IM 工作流 E2E、HTTP API integration 全部通过（routes 45、tools 3、API 50）；3.4.2 的 `get_default_llm(session=...)` 调用已在 E2E 桩中兼容。
 - 无 id 修订：同名同时段项继承原 id，diff 为空时不重写小项；改名/改时间仍保留身份；同标题多条不误合并；终态项不继承；`queued/running` 不被取消。
-- 多次出现的时间窗（`occurrences>1`）重复提交时，按原抽样时刻顺序继承全部 id，不重抽、不产生取消+新增。
+- 多次出现的时间窗（`occurrences>1`）重复提交时，按原抽样时刻顺序继承全部 id，不重抽、不产生取消+新增；`occurrences>1` 未指定 `interval_random` 时按随机间隔处理并保留全部次数，非数字 `occurrences` / 未知 `window_mode` 返回明确 `KRDError`。
 - `plan_revisions.source_run_id` 写入验证；`no_change` 版本仍可见；`merge` 模式返回 `invalid_mode`。
 - 离线补跑：适配器离线时小项保持 `scheduled` 且不产生 run；超过 `recovery_grace_seconds` 记 `missed`；手动运行返回 `adapter_offline` 且不杀项。
 - 性能：372 个待触发项的 `next_due` 约 3.7 ms；100 项压力审计通过。

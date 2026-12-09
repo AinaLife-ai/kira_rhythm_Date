@@ -42,6 +42,28 @@ def test_impossible_random_sequence_rejected():
     assert error.value.code == "window_capacity"
 
 
+def test_multi_occurrence_with_single_random_preserves_count():
+    schedule = {"start": "09:00", "end": "10:00", "occurrences": 3}
+    points = sample_window(schedule, "2026-11-16", "Asia/Shanghai", random.Random(1))
+    assert len(points) == 3
+    assert points == sorted(points)
+
+
+def test_unknown_window_mode_rejected():
+    schedule = {"start": "09:00", "end": "10:00", "window_mode": "sometimes"}
+    with pytest.raises(KRDError) as error:
+        sample_window(schedule, "2026-11-16", "Asia/Shanghai", random.Random(1))
+    assert error.value.code == "invalid_window_mode"
+
+
+def test_non_numeric_occurrences_rejected():
+    schedule = {"start": "09:00", "end": "10:00", "occurrences": "x",
+                "window_mode": "interval_random"}
+    with pytest.raises(KRDError) as error:
+        sample_window(schedule, "2026-11-16", "Asia/Shanghai", random.Random(1))
+    assert error.value.code == "invalid_occurrences"
+
+
 def test_blocked_interval_subtraction():
     segments = subtract_window(0, 100, [(10, 20), (50, 60)])
     assert segments == [(0, 10), (20, 50), (60, 100)]

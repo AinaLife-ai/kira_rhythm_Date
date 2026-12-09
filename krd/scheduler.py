@@ -213,7 +213,9 @@ class Scheduler:
                 if timestamp > float(row["scheduled_at"]) + config["recovery_grace_seconds"]:
                     await self._mark_missed(item_id, "target adapter offline")
                 elif self._defer_until.get(item_id, 0.0) <= timestamp:
-                    self._defer_until[item_id] = timestamp + self.defer_retry_seconds
+                    deadline = float(row["scheduled_at"]) + config["recovery_grace_seconds"]
+                    self._defer_until[item_id] = max(
+                        timestamp, min(timestamp + self.defer_retry_seconds, deadline))
                 continue
             if self._defer_until.get(item_id, 0.0) > timestamp:
                 continue

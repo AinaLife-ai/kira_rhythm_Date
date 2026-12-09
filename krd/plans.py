@@ -272,7 +272,10 @@ class PlanService:
             if not key:
                 continue
             schedule = self._schedule_of(raw_item)
-            occurrences = int(schedule.get("occurrences", 1) or 1)
+            try:
+                occurrences = int(schedule.get("occurrences", 1) or 1)
+            except (TypeError, ValueError):
+                occurrences = 1
             if occurrences > 1 and schedule.get("type") == "window":
                 matches = [item for item in candidates if item["id"] not in used
                            and self._title_key(item.get("title")) == key

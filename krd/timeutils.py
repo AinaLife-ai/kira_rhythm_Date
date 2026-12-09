@@ -103,10 +103,20 @@ def in_active_windows(definitions: list[dict], timestamp: float, tz_name: str) -
 
 def sample_window(schedule: dict, day: str, tz_name: str, rng: random.Random) -> list[float]:
     start, end = window_utc(day, schedule.get("start"), schedule.get("end"), tz_name)
-    count = int(schedule.get("occurrences", 1))
+    try:
+        count = int(schedule.get("occurrences", 1))
+    except (TypeError, ValueError) as exc:
+        raise KRDError("invalid_occurrences", "occurrences must be an integer") from exc
     mode = schedule.get("window_mode", "single_random")
     if count < 1 or count > 100:
         raise KRDError("invalid_occurrences", "occurrences must be between 1 and 100")
+    if mode not in {"single_random", "interval_random"}:
+        raise KRDError("invalid_window_mode", "Unknown window_mode")
+    if count > 1 and mode == "single_random":
+        # Older/looser clients could request occurrences without switching the
+        # mode; collapsing them into one item lost data. Treat it as interval
+        # sampling so every requested occurrence is preserved.
+        mode = "interval_random"
     if mode == "single_random" or count == 1:
         return [rng.uniform(start, end)]
     if schedule.get("interval_seconds"):
