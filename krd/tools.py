@@ -145,15 +145,57 @@ async def rhythm_plan(event, plan: dict | None = None, plans: list[dict] | None 
                         await runtime.threads.finalize_run(meta["run_id"])
                     except Exception:
                         pass
-        await runtime.broadcast("plan_changed", {"persona_id": persona_id, "days": [r["plan"]["date"] for r in results]})
+        silent = bool(results) and all(r.get("silent") for r in results)
+        if not silent:
+            await runtime.broadcast("plan_changed", {"persona_id": persona_id,
+                                                     "days": [r["plan"]["date"] for r in results]})
         for result in results:
             warnings.extend(result.get("warnings") or [])
-        payload = {"ok": True, "days": [{"plan_id": r["plan"]["id"], "date": r["plan"]["date"], "revision": r["revision"],
-                                          "diff": r["diff"], "change_units": r["change_units"],
-                                          "no_change": bool(r.get("no_change"))} for r in results]}
-        if results and all(r.get("no_change") for r in results):
+
+        def summary(plan: dict) -> tuple[int, list[str]]:
+            active = [item for block in plan.get("blocks", [])
+                      for item in block.get("items", [])
+                      if item.get("state") not in {"deleted", "cancelled"}]
+            titles = [str(item.get("title") or "")[:60] for item in active[:8]]
+            return len(active), titles
+
+        days = []
+        for r in results:
+            count, titles = summary(r["plan"])
+            entry = {"plan_id": r["plan"]["id"], "date": r["plan"]["date"], "revision": r["revision"],
+                     "diff": r["diff"], "change_units": r["change_units"],
+                     "no_change": bool(r.get("no_change")),
+                     "items": count, "titles": titles}
+            if r.get("auto_converted"):
+                entry["auto_converted"] = True
+            days.append(entry)
+        payload = {"ok": True, "days": days}
+        converted = any(r.get("auto_converted") for r in results)
+        unchanged = bool(results) and all(r.get("no_change") for r in results)
+        first = results[0] if results else None
+        revision = first["revision"] if first else 0
+        count, titles = summary(first["plan"]) if first else (0, [])
+        if len(results) > 1:
+            count_text = f"{len(results)} 天"
+        else:
+            count_text = f"{count} 项" + ("：" + " / ".join(titles) if titles else "")
+        if converted and unchanged:
             payload["no_change"] = True
-            payload["hint"] = "计划没有实际变化，未修改任何小项；不要重复提交同一份计划。"
+            payload["already_effective"] = True
+            payload["hint"] = (f"该日期已有计划，提交内容与现有计划一致，已确认生效（第 {revision} 版，{count_text}）。"
+                               "下次修改已有计划时请用 mode=revise 并带 expected_revision，mode=create 只用于新建。"
+                               "完整内容可用 rhythm_view 查看。")
+        elif converted:
+            payload["hint"] = (f"该日期已有计划，已自动按「修订」处理并生效，现为第 {revision} 版（{count_text}）。"
+                               "下次修改已有计划时请用 mode=revise 并带 expected_revision，mode=create 只用于新建。"
+                               "完整内容可用 rhythm_view 查看。")
+        elif unchanged:
+            payload["no_change"] = True
+            payload["already_effective"] = True
+            payload["hint"] = (f"提交内容与当前计划一致，已记录为第 {revision} 版（{count_text}，无实际变化）。"
+                               "计划已经是这个状态，不需要再次提交。完整内容可用 rhythm_view 查看。")
+        else:
+            payload["hint"] = f"已生效，现为第 {revision} 版（{count_text}）。"
         if warnings:
             payload["warnings"] = warnings
         tz_name = runtime.plans.policy.timezone_name(cfg)

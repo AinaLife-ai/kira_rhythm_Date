@@ -195,6 +195,104 @@ async def test_tool_reports_no_change_without_new_items(runtime):
 
 
 @pytest.mark.asyncio
+async def test_create_on_existing_auto_converts_and_records_version(runtime):
+    from types import SimpleNamespace
+    from krd import tools
+    event = SimpleNamespace(_krd_runtime=runtime, messages=[])
+    plan = {"date": day(), "title": "T", "blocks": [{"title": "B", "items": items()}]}
+    first = json.loads(await tools.rhythm_plan(event, plans=[plan], mode="create"))
+    assert first["ok"] and first["days"][0]["revision"] == 1
+    changed = json.loads(json.dumps(plan))
+    changed["blocks"][0]["items"][0]["schedule"]["at"] = "23:55"
+    changed["expected_revision"] = 1
+    converted = json.loads(await tools.rhythm_plan(event, plans=[changed], mode="create"))
+    assert converted["ok"] and converted["days"][0]["revision"] == 2
+    assert converted["days"][0]["auto_converted"] is True
+    assert converted["days"][0]["no_change"] is False
+    assert "已自动按「修订」处理" in converted["hint"]
+    assert "下次修改已有计划时请用 mode=revise" in converted["hint"]
+    assert "直接" not in converted["hint"]
+    rows = await runtime.store.all("SELECT revision,auto_converted FROM plan_revisions ORDER BY revision")
+    assert [(row["revision"], row["auto_converted"]) for row in rows] == [(1, 0), (2, 1)]
+
+
+@pytest.mark.asyncio
+async def test_create_on_existing_same_content_reports_already_effective(runtime):
+    from types import SimpleNamespace
+    from krd import tools
+    event = SimpleNamespace(_krd_runtime=runtime, messages=[])
+    plan = {"date": day(), "title": "T", "blocks": [{"title": "B", "items": items()}]}
+    await tools.rhythm_plan(event, plans=[plan], mode="create")
+    again = json.loads(await tools.rhythm_plan(event, plans=[dict(plan, expected_revision=1)], mode="create"))
+    assert again["ok"] and again["already_effective"] is True and again["no_change"] is True
+    assert again["days"][0]["revision"] == 2
+    assert again["days"][0]["items"] == 2 and len(again["days"][0]["titles"]) == 2
+    assert "已确认生效" in again["hint"]
+    assert len(await runtime.store.all("SELECT revision FROM plan_revisions")) == 2
+
+
+@pytest.mark.asyncio
+async def test_every_submission_writes_a_revision(runtime):
+    from types import SimpleNamespace
+    from krd import tools
+    event = SimpleNamespace(_krd_runtime=runtime, messages=[])
+    plan = {"date": day(), "title": "T", "blocks": [{"title": "B", "items": items()}]}
+    await tools.rhythm_plan(event, plans=[plan], mode="create")
+    for revision in (1, 2, 3):
+        out = json.loads(await tools.rhythm_plan(
+            event, plans=[dict(plan, expected_revision=revision)], mode="revise"))
+        assert out["ok"] and out["days"][0]["no_change"] is True
+    rows = await runtime.store.all("SELECT revision FROM plan_revisions ORDER BY revision")
+    assert [row["revision"] for row in rows] == [1, 2, 3, 4]
+
+
+@pytest.mark.asyncio
+async def test_create_with_stale_revision_stays_a_conflict(runtime):
+    from types import SimpleNamespace
+    from krd import tools
+    event = SimpleNamespace(_krd_runtime=runtime, messages=[])
+    plan = {"date": day(), "title": "T", "blocks": [{"title": "B", "items": items()}]}
+    first = json.loads(await tools.rhythm_plan(event, plans=[plan], mode="create"))
+    created = first["days"][0]
+    target = (await runtime.plans.get_plan(created["plan_id"], "persona-a"))["blocks"][0]["items"][0]
+    await runtime.plans.delete_item("persona-a", target["id"], actor="user")
+    result = json.loads(await tools.rhythm_plan(
+        event, plans=[dict(plan, expected_revision=created["revision"])], mode="create"))
+    assert result["error"]["code"] == "revision_conflict"
+    assert result["error"]["details"]["current_revision"] == created["revision"] + 1
+    revisions = await runtime.store.all("SELECT revision FROM plan_revisions ORDER BY revision")
+    assert [row["revision"] for row in revisions] == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_create_with_current_revision_converts(runtime):
+    from types import SimpleNamespace
+    from krd import tools
+    event = SimpleNamespace(_krd_runtime=runtime, messages=[])
+    plan = {"date": day(), "title": "T", "blocks": [{"title": "B", "items": items()}]}
+    first = json.loads(await tools.rhythm_plan(event, plans=[plan], mode="create"))
+    converted = json.loads(await tools.rhythm_plan(
+        event, plans=[dict(plan, expected_revision=first["days"][0]["revision"])], mode="create"))
+    assert converted["ok"] and converted["days"][0]["auto_converted"] is True
+    assert converted["days"][0]["revision"] == 2
+
+
+@pytest.mark.asyncio
+async def test_create_missing_on_existing_stays_silent(runtime):
+    from types import SimpleNamespace
+    from krd import tools
+    event = SimpleNamespace(_krd_runtime=runtime, messages=[])
+    plan = {"date": day(), "title": "T", "blocks": [{"title": "B", "items": items()}]}
+    await tools.rhythm_plan(event, plans=[plan], mode="create")
+    before = len(runtime.notices)
+    out = json.loads(await tools.rhythm_plan(
+        event, plans=[dict(plan, expected_revision=1)], mode="create_missing"))
+    assert out["ok"] and out["days"][0]["revision"] == 1
+    assert len(await runtime.store.all("SELECT revision FROM plan_revisions")) == 1
+    assert [n for n in runtime.notices[before:] if n[0] == "plan_changed"] == []
+
+
+@pytest.mark.asyncio
 async def test_disabling_offline_defer_restores_immediate_failure(runtime):
     first = await create(runtime)
     item = first["plan"]["blocks"][0]["items"][0]

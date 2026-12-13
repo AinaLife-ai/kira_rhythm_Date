@@ -184,6 +184,7 @@ class Store:
             ("planning_runs", "required_thread_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("planning_runs", "response_status", "TEXT NOT NULL DEFAULT ''"),
             ("plan_revisions", "source_run_id", "TEXT NOT NULL DEFAULT ''"),
+            ("plan_revisions", "auto_converted", "INTEGER NOT NULL DEFAULT 0"),
         )
         async with self.transaction() as db:
             for table, column, ddl in columns:

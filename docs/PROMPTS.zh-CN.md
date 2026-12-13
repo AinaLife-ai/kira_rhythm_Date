@@ -33,6 +33,14 @@ rhythm_plan 规划；rhythm_update 改日程/状态/目标/体验；rhythm_view 
 [KRD Threads]/[KRD Agenda] 只读，#后8位短 ID 可直接给 rhythm_view/rhythm_update；Agenda 的 exp 为体验摘要（全文用 rhythm_view experiences），-> 是目标会话。
 ```
 
+
+### 2.1 `create` 与 `revise` 的边界
+
+- `create`：只用于新建某天的计划。该天已有计划且未带过期版本号时，会自动按「修订」处理并写入一条版本，返回 `auto_converted`，`hint` 提示下次改用 `revise`；若带的是过期版本号，仍返回 `revision_conflict`。
+- `revise`：全量替换，必须带 `expected_revision`；未写进提交的 `scheduled` 小项会被取消。
+- `create_missing`：内部补齐缺失日期用；该天已存在时静默返回，不写版本、不广播。
+- 每一次提交都会写入 `plan_revisions` 并广播 `plan_changed`，因此「变化」页逐条可见。内容一致的提交也会留一条「无实际变化」记录，并在返回里带 `already_effective`、`items`、`titles`，明确表示已经生效。
+
 ## 3. 默认规划提示词
 
 ```text
