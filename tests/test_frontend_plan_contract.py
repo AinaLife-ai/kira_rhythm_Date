@@ -57,6 +57,7 @@ def test_settings_draft_normalizes_preview_and_partial_config():
     assert "this.draft.defer_offline_items ??= true" in app
     assert "defer_offline_items" in fixture
     assert "无实际变化" in views
+    assert "由创建转为修订" in views
     assert "calendar_context" in fixture
 
 def test_bottom_nav_uses_six_columns_without_wrapping():

@@ -521,6 +521,25 @@ class PlanService:
         existing_any = await self.get_plan_by_date(persona_id, day, include_deleted=True)
         deleted_existing = bool(existing_any and existing_any["state"] == "deleted")
         base = existing_any if deleted_existing else existing
+        if mode not in {"create", "create_missing", "revise", "replace"}:
+            raise KRDError("invalid_mode", "Unknown planning mode")
+        if existing and mode == "create_missing":
+            # Internal scheduling helper: fill a missing day only. An existing
+            # day is returned untouched and never recorded as a revision, so the
+            # timeline stays free of daily no-op noise.
+            return {"plan": existing, "revision": existing["revision"], "diff": [],
+                    "change_units": 0, "no_change": True, "silent": True,
+                    "already_effective": True}
+        auto_converted = False
+        if existing and mode == "create":
+            # create on an existing day used to raise revision_conflict, which the
+            # model read as "my submission failed" and retried until the step
+            # budget ran out. Treat it as a revision instead: the intent ("this is
+            # what tomorrow should look like") is honoured, and the submission is
+            # recorded like any other revision.
+            mode = "revise"
+            auto_converted = True
+            expected_revision = existing["revision"]
         if existing and expected_revision != existing["revision"]:
             raise KRDError("revision_conflict", "Plan was changed concurrently", current_revision=existing["revision"],
                            hint=f"修订已有计划时传 plans[].expected_revision={existing['revision']}；不要用 revision 字段。")
@@ -528,12 +547,6 @@ class PlanService:
             raise KRDError("revision_conflict", "Plan was changed concurrently", current_revision=existing_any["revision"])
         if not existing and not deleted_existing and expected_revision:
             raise KRDError("revision_conflict", "Plan no longer exists", current_revision=0)
-        if mode not in {"create", "create_missing", "revise", "replace"}:
-            raise KRDError("invalid_mode", "Unknown planning mode")
-        if existing and mode in {"create", "create_missing"}:
-            if mode == "create_missing":
-                return {"plan": existing, "revision": existing["revision"], "diff": [], "change_units": 0}
-            raise KRDError("revision_conflict", "Plan already exists", current_revision=existing["revision"])
         day_type_id = (payload.get("day_type_id") if actor == "user" and payload.get("day_type_id") else
                        base["day_type_id"] if base else await self.resolve_day_type(persona_id, day))
         effective = await self.effective_config(persona_id, day_type_id)
@@ -626,15 +639,16 @@ class PlanService:
                 if cursor.rowcount != 1:
                     raise KRDError("revision_conflict", "Plan was changed concurrently")
                 await db.execute(
-                    "INSERT INTO plan_revisions(plan_id,revision,snapshot_json,diff_json,actor,reason,created_at,source_run_id) "
-                    "VALUES(?,?,?,?,?,?,?,?)",
+                    "INSERT INTO plan_revisions(plan_id,revision,snapshot_json,diff_json,actor,reason,created_at,source_run_id,auto_converted) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)",
                     (plan_id, revision, dumps({"plan": plan_row, "blocks": merged}),
-                     dumps([]), actor, reason, timestamp, run_id))
+                     dumps([]), actor, reason, timestamp, run_id, 1 if auto_converted else 0))
             result = await self.get_plan(plan_id, persona_id)
             if not self.store.in_transaction:
                 self._changed()
             return {"plan": result, "revision": revision, "diff": [],
-                    "change_units": 0, "no_change": True, "warnings": warnings}
+                    "change_units": 0, "no_change": True, "auto_converted": auto_converted,
+                    "warnings": warnings}
         async with self.store.transaction() as db:
             if existing or deleted_existing:
                 guard = existing["revision"] if existing else existing_any["revision"]
@@ -688,9 +702,10 @@ class PlanService:
             after = {"blocks": merged}
             snapshot = {"plan": plan_row, **after}
             await db.execute(
-                "INSERT INTO plan_revisions(plan_id,revision,snapshot_json,diff_json,actor,reason,created_at,source_run_id) "
-                "VALUES(?,?,?,?,?,?,?,?)",
-                (plan_id, revision, dumps(snapshot), dumps(diff), actor, reason, timestamp, run_id))
+                "INSERT INTO plan_revisions(plan_id,revision,snapshot_json,diff_json,actor,reason,created_at,source_run_id,auto_converted) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (plan_id, revision, dumps(snapshot), dumps(diff), actor, reason, timestamp, run_id,
+                 1 if auto_converted else 0))
             units = sum(1 for change in diff if change["op"] != "unchanged")
             await db.execute(
                 "INSERT INTO mutations(id,plan_id,revision,actor,reason,units,operation,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -713,7 +728,7 @@ class PlanService:
         if not self.store.in_transaction:
             self._changed()
         return {"plan": result, "revision": revision, "diff": diff, "change_units": units,
-                "no_change": False, "warnings": warnings}
+                "no_change": False, "auto_converted": auto_converted, "warnings": warnings}
 
     async def apply_many(self, persona_id: str, payloads: list[dict[str, Any]], *, actor: str = "bot",
                          mode: str = "revise", reason: str = "", run_id: str = "") -> list[dict[str, Any]]:
@@ -878,11 +893,13 @@ class PlanService:
     async def revisions(self, plan_id: str, limit: int = 2, persona_id: str | None = None) -> list[dict[str, Any]]:
         if persona_id is None:
             rows = await self.store.all(
-                "SELECT revision,diff_json,actor,reason,created_at FROM plan_revisions WHERE plan_id=? ORDER BY revision DESC LIMIT ?",
+                "SELECT revision,diff_json,actor,reason,created_at,auto_converted "
+                "FROM plan_revisions WHERE plan_id=? ORDER BY revision DESC LIMIT ?",
                 (plan_id, max(1, min(20, limit))))
         else:
             rows = await self.store.all(
-                "SELECT r.revision,r.diff_json,r.actor,r.reason,r.created_at FROM plan_revisions r "
+                "SELECT r.revision,r.diff_json,r.actor,r.reason,r.created_at,r.auto_converted "
+                "FROM plan_revisions r "
                 "JOIN plans p ON p.id=r.plan_id WHERE r.plan_id=? AND p.persona_id=? ORDER BY r.revision DESC LIMIT ?",
                 (plan_id, persona_id, max(1, min(20, limit))))
         result = []

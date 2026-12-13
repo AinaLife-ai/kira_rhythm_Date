@@ -1,5 +1,5 @@
-import { fmt } from './store.js?v=1.6.0'
-import { planTemplates, themeTemplates } from './templates.js?v=1.6.0'
+import { fmt } from './store.js?v=1.7.0'
+import { planTemplates, themeTemplates } from './templates.js?v=1.7.0'
 
 const ICON_PATHS = {
   home: ['M3 11.5 12 4l9 7.5', 'M5.5 10.5V20h13v-9.5', 'M9.5 20v-6h5v6'],
@@ -366,8 +366,8 @@ export const ChangesView = {
       </div>
       <div v-if="!$root.diffs.length" class="empty-inline">还没有变化记录，生活才刚刚开始。</div>
       <article v-for="change in $root.diffs" :key="change.revision" class="diff-card">
-        <div class="diff-revision"><span>第{{ change.revision }}版</span><small>{{ change.actor === 'bot' ? 'bot' : '你' }}</small><em v-if="!change.diff || !change.diff.length" class="diff-noop">无实际变化</em></div>
-        <div class="diff-body"><h3>{{ change.reason || '调整生活安排' }}</h3><time>{{ $root.fmt.date(change.created_at) }}</time>
+        <div class="diff-revision"><span>第{{ change.revision }}版</span><small>{{ change.actor === 'bot' ? 'bot' : '你' }}</small></div>
+        <div class="diff-body"><div class="diff-tags" v-if="change.auto_converted || !change.diff || !change.diff.length"><em v-if="change.auto_converted" class="diff-auto">由创建转为修订</em><em v-if="!change.diff || !change.diff.length" class="diff-noop">无实际变化</em></div><h3>{{ change.reason || '调整生活安排' }}</h3><time>{{ $root.fmt.date(change.created_at) }}</time>
           <div v-for="entry in change.diff" class="diff-entry" :class="'op-' + entry.op">
             <strong>{{ entry.op === 'added' ? '+' : entry.op === 'removed' ? '-' : '~' }} {{ entry.title }}</strong>
             <span v-for="(value, field) in entry.changes">{{ $root.fmt.field(field) }}：{{ $root.fmt.humanValue(field, value.from) }} → {{ $root.fmt.humanValue(field, value.to) }}</span>

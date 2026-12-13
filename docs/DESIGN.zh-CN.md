@@ -341,7 +341,8 @@ UI 使用结构化 before/after，可查看单字段、整组或整日差异。�
 
 - `date` 决定日型，bot 默认不能借规划工具修改用户的日型规则。
 - `expected_revision` 防止覆盖规划期间用户刚做的修改。
-- 默认 `revise`（全量替换）；`create_missing` 仅补齐缺失日期。`merge` 从未实现，已从枚举移除；局部调整用 `rhythm_update`。
+- 默认 `revise`（全量替换）；`create_missing` 仅补齐缺失日期，已存在时静默返回、不写版本；局部调整用 `rhythm_update`。
+- `create` 撞上已有日期时自动按「修订」处理：内容不同则正常写入，内容一致则记录一条「无实际变化」版本；两种都写 `plan_revisions`（`auto_converted=1`）并广播，返回 `hint` 提示改用 `revise`。
 - 修订时建议显式带 `items[].id`；未带 id 的同名同时段项会继承原小项身份，避免“取消+新增”重复记录。
 - diff 为空且计划元数据未变的重复提交仍记录版本，但标记 `no_change`，不重写小项、不写修改记录、不消耗修改预算。
 - 时间只接受目标日范围内的本地墙钟，由服务端转换 UTC；不接受模型直接给时间戳。
