@@ -531,18 +531,27 @@ class PlanService:
                     "change_units": 0, "no_change": True, "silent": True,
                     "already_effective": True}
         auto_converted = False
+        stale_create = False
         if existing and mode == "create":
             # create on an existing day used to raise revision_conflict, which the
             # model read as "my submission failed" and retried until the step
-            # budget ran out. Treat it as a revision instead: the intent ("this is
-            # what tomorrow should look like") is honoured, and the submission is
-            # recorded like any other revision.
-            mode = "revise"
-            auto_converted = True
-            expected_revision = existing["revision"]
+            # budget ran out. Convert it to a revision, but only when the caller
+            # had no version expectation (0/omitted) or already saw the current
+            # version. A stale non-zero revision means the plan changed while the
+            # model was reading it, so the conflict must still stop it.
+            if expected_revision in (0, existing["revision"]):
+                mode = "revise"
+                auto_converted = True
+                expected_revision = existing["revision"]
+            else:
+                stale_create = True
         if existing and expected_revision != existing["revision"]:
-            raise KRDError("revision_conflict", "Plan was changed concurrently", current_revision=existing["revision"],
-                           hint=f"修订已有计划时传 plans[].expected_revision={existing['revision']}；不要用 revision 字段。")
+            hint = (f"你用的是 mode=create，但该日期已有计划，且期间已改到第 {existing['revision']} 版。"
+                    f"请重新读取 current_plan，再用 mode=revise 并带 expected_revision={existing['revision']}。"
+                    if stale_create else
+                    f"修订已有计划时传 plans[].expected_revision={existing['revision']}；不要用 revision 字段。")
+            raise KRDError("revision_conflict", "Plan was changed concurrently",
+                           current_revision=existing["revision"], hint=hint)
         if deleted_existing and expected_revision not in {0, existing_any["revision"]}:
             raise KRDError("revision_conflict", "Plan was changed concurrently", current_revision=existing_any["revision"])
         if not existing and not deleted_existing and expected_revision:

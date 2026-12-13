@@ -3,10 +3,11 @@
 ## 1.7.0 规划提交幂等与 create 语义修复（2026-12-13）
 
 - 兼容矩阵调整为「最低支持 3.1.2 + 上一稳定 3.4.2 + 最新 3.5.0」；3.2.0-beta.1 / 3.3.0 同一代 API，不再重复跑。
-- 3.1.2 / 3.4.2 / 3.5.0 三套全量 267 项测试全部通过；三套 framework smoke（45 routes / 3 tools）、真实 IM E2E、HTTP API（50 条）全部通过。
+- 3.1.2 / 3.4.2 / 3.5.0 三套全量 269 项测试全部通过；三套 framework smoke（45 routes / 3 tools）、真实 IM E2E、HTTP API（50 条）全部通过。
 - `create` 撞已有计划：不再抛 `revision_conflict`，改为自动按修订执行；内容不同写入真实 diff，内容一致写入 `no_change`；两者都写 `plan_revisions`（`auto_converted=1`）并广播。
 - 每一次提交都会留下一条版本，前端逐条可见；`create_missing` 撞已有计划保持静默（不写版本、不广播）。
 - 返回新增 `already_effective`、`items`、`titles`（最多 8 个）；`hint` 明确「已生效」并提示下次用 `revise`。
+- 只有「未传版本号（0）」或「版本号等于当前版本」才自动转换；传过期版本号仍返回 `revision_conflict`，避免覆盖这期间用户的修改（有专门单测：用户删项后 bot 用旧版本 create 必须被拦下）。
 - 迁移：`plan_revisions.auto_converted` additive 落地，旧库自动补列。
 - 浏览器实机：变化页第 1/2/3 版逐条显示，`[由创建转为修订]` 与 `[无实际变化]` 标签位于正文区、不遮挡 diff，无 console error。
 

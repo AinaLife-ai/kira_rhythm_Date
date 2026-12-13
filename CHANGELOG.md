@@ -4,6 +4,7 @@
 ### 修复
 - `rhythm_plan` 在 `mode=create` 撞上已有计划时不再返回 `revision_conflict`。此前模型会把它理解成「提交失败」并连续重试，日志里出现过一次性堆出 4 个「无实际变化」版本、烧掉约 22 万 token 的情况。
 - 现在 `create` 撞已有计划会自动按「修订」执行：内容不同则正常写入并升版本，内容一致则记录一条「无实际变化」的版本；两种都会在返回里带 `auto_converted`，并在 `hint` 中提示「下次修改已有计划时请用 mode=revise」。
+- 只有「未传版本号（0）」或「版本号等于当前版本」时才自动转换；如果传的是过期版本号，仍然返回 `revision_conflict`，要求重新读取 `current_plan`，避免覆盖这期间用户做的修改。
 - 每一次提交都会写入 `plan_revisions` 并广播 `plan_changed`，前端逐条可见，不再静默丢弃。
 - `no_change` 的返回新增 `already_effective`、`items`、`titles`（最多 8 个），明确告诉模型「已经生效」，而不是「什么都没发生」。
 - `create_missing` 撞已有计划时保持静默：不写版本、不广播，避免每日规划在变化页堆积噪音。
