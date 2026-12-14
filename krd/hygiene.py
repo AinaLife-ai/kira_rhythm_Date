@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import weakref
 from typing import Any
 
 from core.plugin import logger
@@ -24,10 +25,16 @@ class MemoryHygiene:
     def __init__(self, ctx, store: Store):
         self.ctx = ctx
         self.store = store
-        self._locks: dict[str, asyncio.Lock] = {}
+        # Weak so idle per-session locks are released automatically; a lock stays
+        # alive exactly while some coroutine is holding or waiting on it.
+        self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
     def _lock(self, session_id: str) -> asyncio.Lock:
-        return self._locks.setdefault(session_id, asyncio.Lock())
+        lock = self._locks.get(session_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[session_id] = lock
+        return lock
 
     @staticmethod
     def _content(message: dict[str, Any]) -> str:

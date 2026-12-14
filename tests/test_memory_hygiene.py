@@ -94,3 +94,15 @@ async def test_item_run_chunks_are_not_collapsed(store):
     assert sessions.chunks[0][0]["content"].startswith(KRD_TRIGGER)
     assert "rhythm_update" in str(sessions.chunks[0])
     assert "上次规划" in sessions.chunks[1][1]["content"]
+
+def test_session_locks_are_weak_and_reusable():
+    import gc
+
+    hygiene = MemoryHygiene(SimpleNamespace(), None)
+    first = hygiene._lock("session-x")
+    assert hygiene._lock("session-x") is first
+    del first
+    gc.collect()
+    assert "session-x" not in hygiene._locks
+    again = hygiene._lock("session-x")
+    assert again is not None and hygiene._lock("session-x") is again
