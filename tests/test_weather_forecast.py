@@ -72,6 +72,31 @@ async def test_future_target_does_not_fall_back_to_current(tmp_path):
     await store.close()
 
 
+@pytest.mark.asyncio
+async def test_chat_weather_block_stays_valid_json(tmp_path):
+    import json
+
+    from tests.fakes import FakeRuntime
+
+    class _LongWeather:
+        async def context_weather(self, persona_id, day, kind="chat", allow_network=False):
+            return {**({"now": "晴 21°C", "today": "今天多云转晴，18~26°C，降水 10%", "location": "测试城市"}),
+                    "forecast": [{"date": f"12-{index:02d}", "summary": "多云 19~25°C 降水 10%" * 3}
+                                 for index in range(1, 8)]}
+
+    runtime = FakeRuntime(tmp_path)
+    await runtime.store.initialize()
+    try:
+        runtime.context_builder.weather = _LongWeather()
+        text = await runtime.context_builder.chat_weather("persona-a")
+        body = text.split("\n", 1)[1]
+        assert len(body) <= 700
+        payload = json.loads(body)
+        assert "now" in payload
+    finally:
+        await runtime.close()
+
+
 def test_new_weather_defaults():
     from krd.config import DEFAULT_CONFIG
     weather = DEFAULT_CONFIG["weather"]

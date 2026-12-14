@@ -1,5 +1,5 @@
-import { fmt } from './store.js?v=1.7.0'
-import { buildPetChatter, buildPetInteraction } from './pet-talk.js?v=1.7.0'
+import { fmt } from './store.js?v=1.7.1'
+import { buildPetChatter, buildPetInteraction } from './pet-talk.js?v=1.7.1'
 
 const VOICE = {
   tomato: {

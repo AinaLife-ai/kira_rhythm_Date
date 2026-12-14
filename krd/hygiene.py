@@ -56,9 +56,17 @@ class MemoryHygiene:
         users = [message for message in chunk if message.get("role") == "user"]
         users = [message for message in users if self._content(message).strip()]
         has_trigger = any(self._content(message).lstrip().startswith(KRD_TRIGGER) for message in users)
-        has_tool = any(self._tool_names(message) & KRD_TOOL_NAMES
-                       for message in chunk if message.get("role") == "assistant")
+        tool_names = set()
+        for message in chunk:
+            if message.get("role") == "assistant":
+                tool_names |= self._tool_names(message)
+        has_tool = bool(tool_names & KRD_TOOL_NAMES)
         if not has_tool:
+            return False
+        # Item runs also contain KRD tool calls (record_experience, day_state,
+        # thread_touch). They are part of the day's conversation and must stay in
+        # session memory; only turns that actually submitted a plan are folded.
+        if "rhythm_plan" not in tool_names:
             return False
         if has_trigger:
             # Never drop a mixed chat turn; only the dedicated system trigger is safe.

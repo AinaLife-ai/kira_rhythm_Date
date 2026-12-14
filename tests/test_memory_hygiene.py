@@ -77,3 +77,20 @@ async def test_memory_hygiene_off_and_mixed_chunks(store):
     sessions = FakeSessions(mixed)
     hygiene = MemoryHygiene(SimpleNamespace(session_mgr=sessions), store)
     assert await hygiene.prepare("s", "persona-a") is False
+
+@pytest.mark.asyncio
+async def test_item_run_chunks_are_not_collapsed(store):
+    item_chunk = [
+        {"role": "user", "content": KRD_TRIGGER + "\n"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"function": {"name": "rhythm_update",
+                          "arguments": '{"operations":[{"type":"record_experience","content":"梦见..."}]}'}}]},
+        {"role": "tool", "content": '{"ok":true}'},
+    ]
+    sessions = FakeSessions([item_chunk, chunk(KRD_TRIGGER, '{"plans":[]}')])
+    hygiene = MemoryHygiene(SimpleNamespace(session_mgr=sessions), store)
+    assert await hygiene.prepare("s", "persona-a") is True
+    assert len(sessions.chunks) == 2
+    assert sessions.chunks[0][0]["content"].startswith(KRD_TRIGGER)
+    assert "rhythm_update" in str(sessions.chunks[0])
+    assert "上次规划" in sessions.chunks[1][1]["content"]
