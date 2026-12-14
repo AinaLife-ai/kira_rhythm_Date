@@ -69,6 +69,25 @@ async def test_bot_delete_item_respects_minimum_and_rolls_back(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_delete_block_resolves_id_across_dates(tmp_path):
+    runtime = FakeRuntime(tmp_path)
+    await runtime.store.initialize()
+    day_a = (date.today() + timedelta(days=1)).isoformat()
+    day_b = (date.today() + timedelta(days=2)).isoformat()
+    try:
+        plan_a = await make_plan(runtime, day_a, 3)
+        plan_b = await make_plan(runtime, day_b, 3)
+        block_id = plan_b["plan"]["blocks"][0]["id"]
+        deleted = await runtime.plans.delete_block("persona-a", block_id, actor="user", reason="删除后日分组")
+        assert deleted["plan"]["date"] == day_b and deleted["plan"]["blocks"] == []
+        untouched = await runtime.plans.get_plan_by_date("persona-a", day_a)
+        assert len(untouched["blocks"]) == 1 and len(untouched["blocks"][0]["items"]) == 3
+        assert plan_a["plan"]["blocks"][0]["id"] != block_id
+    finally:
+        await runtime.close()
+
+
+@pytest.mark.asyncio
 async def test_user_delete_block_hides_pending_but_keeps_history(tmp_path):
     runtime = FakeRuntime(tmp_path)
     await runtime.store.initialize()

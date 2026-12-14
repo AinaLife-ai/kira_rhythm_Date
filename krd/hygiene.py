@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import weakref
 from typing import Any
 
 from core.plugin import logger
@@ -24,10 +25,16 @@ class MemoryHygiene:
     def __init__(self, ctx, store: Store):
         self.ctx = ctx
         self.store = store
-        self._locks: dict[str, asyncio.Lock] = {}
+        # Weak so idle per-session locks are released automatically; a lock stays
+        # alive exactly while some coroutine is holding or waiting on it.
+        self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
     def _lock(self, session_id: str) -> asyncio.Lock:
-        return self._locks.setdefault(session_id, asyncio.Lock())
+        lock = self._locks.get(session_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[session_id] = lock
+        return lock
 
     @staticmethod
     def _content(message: dict[str, Any]) -> str:
@@ -56,9 +63,17 @@ class MemoryHygiene:
         users = [message for message in chunk if message.get("role") == "user"]
         users = [message for message in users if self._content(message).strip()]
         has_trigger = any(self._content(message).lstrip().startswith(KRD_TRIGGER) for message in users)
-        has_tool = any(self._tool_names(message) & KRD_TOOL_NAMES
-                       for message in chunk if message.get("role") == "assistant")
+        tool_names = set()
+        for message in chunk:
+            if message.get("role") == "assistant":
+                tool_names |= self._tool_names(message)
+        has_tool = bool(tool_names & KRD_TOOL_NAMES)
         if not has_tool:
+            return False
+        # Item runs also contain KRD tool calls (record_experience, day_state,
+        # thread_touch). They are part of the day's conversation and must stay in
+        # session memory; only turns that actually submitted a plan are folded.
+        if "rhythm_plan" not in tool_names:
             return False
         if has_trigger:
             # Never drop a mixed chat turn; only the dedicated system trigger is safe.

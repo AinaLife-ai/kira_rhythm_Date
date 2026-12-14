@@ -391,7 +391,18 @@ class ContextBuilder:
             return ""
         tz_name = self.plans.policy.timezone_name(base_config)
         payload = prepare_llm_payload(weather, tz_name, self.host_timezone_name())
-        return "[KRD Weather · request only]\n" + self._bounded(payload, 700)
+        # Keep the weather block valid JSON at <=700 chars: shrink structured
+        # fields instead of letting _bounded cut the serialized string mid-way.
+        limit = 700
+        if isinstance(payload, dict):
+            while len(dumps(payload)) > limit and isinstance(payload.get("forecast"), list) and payload["forecast"]:
+                payload["forecast"].pop()
+            for key in ("today", "location", "now"):
+                if len(dumps(payload)) <= limit:
+                    break
+                payload.pop(key, None)
+            return "[KRD Weather · request only]\n" + dumps(payload)
+        return "[KRD Weather · request only]\n" + self._bounded(payload, limit)
 
     async def planning_prompt(self, metadata: dict[str, Any]) -> str:
         persona_id = metadata["persona_id"]

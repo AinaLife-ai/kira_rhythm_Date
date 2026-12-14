@@ -1022,14 +1022,19 @@ class PlanService:
                                      expected_revision=plan["revision"])
 
     async def delete_block(self, persona_id: str, block_ref: str, *, actor: str, reason: str = "") -> dict[str, Any]:
-        plan = await self.get_plan_by_date(persona_id, await self.current_date(persona_id))
-        # The front end may delete a block on a selected future date; resolve by id across active plans first.
-        if plan is None:
+        # The front end may delete a block on a selected future date. Resolve the
+        # block id across active plans first; title fallback still targets today.
+        plan = None
+        reference = str(block_ref or "").strip()
+        if reference:
             rows = await self.store.all(
                 "SELECT p.date FROM blocks b JOIN plans p ON p.id=b.plan_id "
-                "WHERE b.id=? AND p.persona_id=? AND p.state<>'deleted'", (block_ref, persona_id))
+                "WHERE b.id=? AND p.persona_id=? AND p.state IN ('active','draft') ORDER BY p.date LIMIT 1",
+                (reference, persona_id))
             if rows:
                 plan = await self.get_plan_by_date(persona_id, rows[0]["date"])
+        if plan is None:
+            plan = await self.get_plan_by_date(persona_id, await self.current_date(persona_id))
         if plan is None:
             raise KRDError("not_found", "Block not found in an active plan")
         block = next((item for item in plan["blocks"] if item["id"] == block_ref), None)
