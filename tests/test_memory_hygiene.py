@@ -106,3 +106,21 @@ def test_session_locks_are_weak_and_reusable():
     assert "session-x" not in hygiene._locks
     again = hygiene._lock("session-x")
     assert again is not None and hygiene._lock("session-x") is again
+
+@pytest.mark.asyncio
+async def test_session_lock_serializes_while_weakly_referenced():
+    import asyncio
+
+    hygiene = MemoryHygiene(SimpleNamespace(), None)
+    order = []
+
+    async def worker(name: str) -> None:
+        async with hygiene._lock("session-y"):
+            assert "session-y" in hygiene._locks
+            order.append((name, "in"))
+            await asyncio.sleep(0.01)
+            order.append((name, "out"))
+
+    await asyncio.gather(worker("a"), worker("b"))
+    assert order[:2] == [("a", "in"), ("a", "out")] or order[:2] == [("b", "in"), ("b", "out")]
+    assert order[2][1] == "in" and order[3][1] == "out"
